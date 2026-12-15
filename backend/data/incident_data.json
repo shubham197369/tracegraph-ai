@@ -1,0 +1,570 @@
+{
+  "nodes": [
+    {
+      "id": "Commit_91a",
+      "type": "commit",
+      "title": "Fix JWT expiry check in token_validator.py",
+      "description": "Updated token expiration validation logic and strict clock skew check during login verification.",
+      "owner": "Auth Team",
+      "incident_queries": [
+        "Checkout failing with 401 unauthorized token error",
+        "JWT token expiry check broke login sessions"
+      ]
+    },
+    {
+      "id": "token_validator.py",
+      "type": "file",
+      "title": "Token Validator Module",
+      "description": "Validates bearer tokens, signature claims, and session expiry for incoming requests.",
+      "owner": "Auth Team"
+    },
+    {
+      "id": "AuthService",
+      "type": "service",
+      "title": "Authentication Service",
+      "description": "Handles user login, token issuance, and 401 unauthorized checks across microservices.",
+      "owner": "Auth Team"
+    },
+    {
+      "id": "CheckoutAPI",
+      "type": "api",
+      "title": "Checkout API",
+      "description": "Processes cart checkout and payment authorization; fails with 401 unauthorized when auth token check rejects valid sessions.",
+      "owner": "Payments Team"
+    },
+    {
+      "id": "Commit_408b",
+      "type": "commit",
+      "title": "Lower Postgres max connection pool in db_config.py",
+      "description": "Reduced database pool size from 100 to 15 to prevent idle connection spikes during traffic bursts.",
+      "owner": "Platform DB Team",
+      "incident_queries": [
+        "Database connection pool exhausted causing 503 service unavailable",
+        "Orders timing out because Postgres connections are maxed out"
+      ]
+    },
+    {
+      "id": "db/pool_config.py",
+      "type": "folder",
+      "title": "DB Pool Configuration Folder",
+      "description": "Contains database connection pool settings, retry backoff policies, and read-replica routing.",
+      "owner": "Platform DB Team"
+    },
+    {
+      "id": "PostgresPrimary",
+      "type": "database",
+      "title": "Primary PostgreSQL Cluster",
+      "description": "Stores orders, user accounts, and transactional state; throws too many clients error under peak load.",
+      "owner": "Platform DB Team"
+    },
+    {
+      "id": "OrderService",
+      "type": "service",
+      "title": "Order Processing Service",
+      "description": "Creates and confirms customer orders; returns HTTP 503 when database connection acquisition times out.",
+      "owner": "Commerce Team"
+    },
+    {
+      "id": "Commit_77c",
+      "type": "commit",
+      "title": "Change Redis TTL to 5 seconds in cache_manager.py",
+      "description": "Shortened session and product catalog cache TTL to test fresher inventory updates.",
+      "owner": "Core Infra Team",
+      "incident_queries": [
+        "API latency spiked after Redis cache hit ratio dropped",
+        "Catalog page loading slowly due to frequent cache misses"
+      ]
+    },
+    {
+      "id": "cache/cache_manager.py",
+      "type": "folder",
+      "title": "Cache Manager Folder",
+      "description": "Manages Redis key prefixes, TTL eviction rules, and cache-aside fallback logic.",
+      "owner": "Core Infra Team"
+    },
+    {
+      "id": "RedisCache",
+      "type": "cache",
+      "title": "Redis Session & Catalog Cache",
+      "description": "Caches hot product listings and user sessions; high eviction rate causes heavy read load on backend.",
+      "owner": "Core Infra Team"
+    },
+    {
+      "id": "CatalogGateway",
+      "type": "api",
+      "title": "Catalog Gateway API",
+      "description": "Serves search results and product pages; p95 response time jumps above 3 seconds on cache miss storms.",
+      "owner": "Storefront Team"
+    },
+    {
+      "id": "Commit_512d",
+      "type": "commit",
+      "title": "Remove idempotency key check in payment_webhook.py",
+      "description": "Bypassed duplicate event deduplication to speed up payment gateway callback processing.",
+      "owner": "Payments Team",
+      "incident_queries": [
+        "Customers charged twice on single payment gateway callback",
+        "Duplicate invoice generation triggered by webhook retries"
+      ]
+    },
+    {
+      "id": "payments/payment_webhook.py",
+      "type": "folder",
+      "title": "Payments Webhook Folder",
+      "description": "Handles third-party payment provider webhooks, signature verification, and settlement events.",
+      "owner": "Payments Team"
+    },
+    {
+      "id": "WebhookWorker",
+      "type": "worker",
+      "title": "Payment Webhook Consumer",
+      "description": "Processes async payment events from queue; replays identical transactions when upstream gateway retries.",
+      "owner": "Payments Team"
+    },
+    {
+      "id": "BillingLedgerService",
+      "type": "service",
+      "title": "Billing Ledger Service",
+      "description": "Records debits, credits, and receipts; shows duplicate charge entries for a single order.",
+      "owner": "Finance Systems Team"
+    },
+    {
+      "id": "Commit_839e",
+      "type": "commit",
+      "title": "Update CORS allowed origins regex in cors_middleware.py",
+      "description": "Tightened wildcard subdomain matching for preview and production frontend domains.",
+      "owner": "Security & Edge Team",
+      "incident_queries": [
+        "Browser blocking frontend requests with CORS policy error",
+        "Web app failing to fetch API data after deployment"
+      ]
+    },
+    {
+      "id": "middleware/cors_middleware.py",
+      "type": "folder",
+      "title": "Edge Middleware Folder",
+      "description": "Applies CORS headers, rate limiting, and request origin validation at API entry.",
+      "owner": "Security & Edge Team"
+    },
+    {
+      "id": "APIGateway",
+      "type": "api",
+      "title": "Public API Gateway",
+      "description": "Routes browser and mobile traffic to backend services; omits Access-Control-Allow-Origin on preflight.",
+      "owner": "Security & Edge Team"
+    },
+    {
+      "id": "WebDashboard",
+      "type": "frontend",
+      "title": "Web Dashboard App",
+      "description": "Browser client app; fails XHR/fetch calls with Cross-Origin Request Blocked error.",
+      "owner": "Frontend Team"
+    },
+    {
+      "id": "Commit_204f",
+      "type": "commit",
+      "title": "Increase batch size to 5000 in queue_consumer.py",
+      "description": "Bumped SQS/queue consumer batch size to improve throughput for notification emails and alerts.",
+      "owner": "Messaging Team",
+      "incident_queries": [
+        "Email and OTP notifications delayed by several minutes",
+        "Background queue worker running out of memory on large batches"
+      ]
+    },
+    {
+      "id": "workers/queue_consumer.py",
+      "type": "folder",
+      "title": "Background Workers Folder",
+      "description": "Consumes async jobs for email alerts, OTP delivery, and scheduled reports.",
+      "owner": "Messaging Team"
+    },
+    {
+      "id": "NotificationWorker",
+      "type": "worker",
+      "title": "Notification Dispatch Worker",
+      "description": "Sends OTPs, password reset emails, and status alerts; stalls when batch payload exceeds memory limit.",
+      "owner": "Messaging Team"
+    },
+    {
+      "id": "AuthService",
+      "type": "service",
+      "title": "Authentication Service",
+      "description": "Handles user login and OTP verification; users wait minutes for login OTP emails.",
+      "owner": "Auth Team"
+    },
+    {
+      "id": "Commit_615g",
+      "type": "commit",
+      "title": "Switch image resize model to sync mode in media_processor.py",
+      "description": "Changed avatar and attachment compression from async job to synchronous request handling.",
+      "owner": "Media Platform Team",
+      "incident_queries": [
+        "Profile photo upload timing out with 504 gateway timeout",
+        "High CPU usage on app server during file uploads"
+      ]
+    },
+    {
+      "id": "media/media_processor.py",
+      "type": "folder",
+      "title": "Media Processing Folder",
+      "description": "Handles image resizing, MIME validation, and object storage uploads.",
+      "owner": "Media Platform Team"
+    },
+    {
+      "id": "MediaService",
+      "type": "service",
+      "title": "Media Upload Service",
+      "description": "Accepts user image and document uploads; blocks worker threads during heavy image encoding.",
+      "owner": "Media Platform Team"
+    },
+    {
+      "id": "UserProfileAPI",
+      "type": "api",
+      "title": "User Profile API",
+      "description": "Updates user avatar and profile metadata; returns 504 Gateway Timeout on slow uploads.",
+      "owner": "Core Product Team"
+    },
+    {
+      "id": "Commit_952h",
+      "type": "commit",
+      "title": "Add unindexed LIKE search query in search_service.py",
+      "description": "Enabled full-text substring matching across millions of rows without database index.",
+      "owner": "Search & Discovery Team",
+      "incident_queries": [
+        "Search bar causing high database CPU and slow queries",
+        "Product search taking 8 seconds and locking tables"
+      ]
+    },
+    {
+      "id": "search/search_service.py",
+      "type": "folder",
+      "title": "Search Service Folder",
+      "description": "Implements query parsing, filter ranking, and catalog search endpoints.",
+      "owner": "Search & Discovery Team"
+    },
+    {
+      "id": "SearchAPI",
+      "type": "api",
+      "title": "Search & Filter API",
+      "description": "Handles keyword search queries; triggers full table scans under concurrent search traffic.",
+      "owner": "Search & Discovery Team"
+    },
+    {
+      "id": "PostgresPrimary",
+      "type": "database",
+      "title": "Primary PostgreSQL Cluster",
+      "description": "Experiences CPU spikes and slow read queries during unindexed search scans.",
+      "owner": "Platform DB Team"
+    },
+    {
+      "id": "Commit_318j",
+      "type": "commit",
+      "title": "Update timezone conversion in billing_scheduler.py",
+      "description": "Switched daily subscription renewal cron from UTC to local server time without DST guard.",
+      "owner": "Billing Team",
+      "incident_queries": [
+        "Subscription renewals running twice or at wrong time of day",
+        "Daily billing cron job skipped invoices during timezone shift"
+      ]
+    },
+    {
+      "id": "billing/billing_scheduler.py",
+      "type": "folder",
+      "title": "Billing Scheduler Folder",
+      "description": "Runs recurring subscription billing, trial expiry checks, and grace period jobs.",
+      "owner": "Billing Team"
+    },
+    {
+      "id": "BillingCronJob",
+      "type": "worker",
+      "title": "Subscription Billing Cron",
+      "description": "Scheduled job triggering recurring renewals; misaligned schedule causes missed or duplicate billing windows.",
+      "owner": "Billing Team"
+    },
+    {
+      "id": "SubscriptionService",
+      "type": "service",
+      "title": "Subscription Management Service",
+      "description": "Tracks active plans, renewals, and payment retries for users.",
+      "owner": "Billing Team"
+    },
+    {
+      "id": "Commit_741k",
+      "type": "commit",
+      "title": "Disable SSL cert verification in external_client.py",
+      "description": "Temporarily bypassed TLS certificate check for staging partner integration.",
+      "owner": "Integrations Team",
+      "incident_queries": [
+        "Security scanner flagged TLS certificate verification disabled",
+        "Third-party partner API calls failing handshake or raising security alert"
+      ]
+    },
+    {
+      "id": "integrations/external_client.py",
+      "type": "folder",
+      "title": "Integrations Client Folder",
+      "description": "Wraps outbound HTTP clients, API keys, and TLS settings for external vendors.",
+      "owner": "Integrations Team"
+    },
+    {
+      "id": "PartnerSyncService",
+      "type": "service",
+      "title": "External Partner Sync Service",
+      "description": "Syncs inventory and shipping status with external logistics partners.",
+      "owner": "Logistics Team"
+    },
+    {
+      "id": "ShippingAPI",
+      "type": "api",
+      "title": "Shipping & Tracking API",
+      "description": "Exposes shipment status and delivery ETAs to users.",
+      "owner": "Logistics Team"
+    },
+    {
+      "id": "Commit_884m",
+      "type": "commit",
+      "title": "Pin outdated dependency version in requirements.txt",
+      "description": "Locked HTTP client library version causing serialization mismatch with newer API schema.",
+      "owner": "Release Engineering",
+      "incident_queries": [
+        "Service crashed on startup after deployment with import or schema error",
+        "Production release failed health check after dependency upgrade"
+      ]
+    },
+    {
+      "id": "deploy/requirements.txt",
+      "type": "folder",
+      "title": "Deploy Dependencies Folder",
+      "description": "Defines Python/runtime package versions and build constraints for production containers.",
+      "owner": "Release Engineering"
+    },
+    {
+      "id": "ReleasePipeline",
+      "type": "service",
+      "title": "CI/CD Release & Container Build",
+      "description": "Builds and rolls out service containers; fails health probes when runtime dependencies conflict.",
+      "owner": "Release Engineering"
+    },
+    {
+      "id": "CheckoutAPI",
+      "type": "api",
+      "title": "Checkout API",
+      "description": "Fails health checks or returns 500 errors when downstream client serialization breaks.",
+      "owner": "Payments Team"
+    },
+    {
+      "id": "Commit_129n",
+      "type": "commit",
+      "title": "Lower rate limit burst to 5 req/sec in rate_limiter.py",
+      "description": "Reduced per-user API burst quota to protect backend from bot scraping.",
+      "owner": "Platform Edge Team",
+      "incident_queries": [
+        "Legitimate users getting 429 Too Many Requests during normal browsing",
+        "Mobile app dashboard throwing rate limit errors on load"
+      ]
+    },
+    {
+      "id": "middleware/rate_limiter.py",
+      "type": "folder",
+      "title": "Rate Limiter Folder",
+      "description": "Enforces sliding-window or token-bucket rate limits per IP, token, or user ID.",
+      "owner": "Platform Edge Team"
+    },
+    {
+      "id": "RateLimitGuard",
+      "type": "service",
+      "title": "API Rate Limiter Service",
+      "description": "Rejects excess requests with HTTP 429; overly tight limit blocks normal traffic bursts.",
+      "owner": "Platform Edge Team"
+    },
+    {
+      "id": "APIGateway",
+      "type": "api",
+      "title": "Public API Gateway",
+      "description": "Returns 429 Too Many Requests to clients when rate limiter triggers.",
+      "owner": "Security & Edge Team"
+    }
+  ],
+  "edges": [
+    {
+      "source": "Commit_91a",
+      "target": "token_validator.py",
+      "relation": "MODIFIED_IN"
+    },
+    {
+      "source": "token_validator.py",
+      "target": "AuthService",
+      "relation": "USED_BY"
+    },
+    {
+      "source": "AuthService",
+      "target": "CheckoutAPI",
+      "relation": "CALLS"
+    },
+    {
+      "source": "Commit_408b",
+      "target": "db/pool_config.py",
+      "relation": "MODIFIED_IN"
+    },
+    {
+      "source": "db/pool_config.py",
+      "target": "PostgresPrimary",
+      "relation": "CONFIGURES"
+    },
+    {
+      "source": "PostgresPrimary",
+      "target": "OrderService",
+      "relation": "SERVES"
+    },
+    {
+      "source": "Commit_77c",
+      "target": "cache/cache_manager.py",
+      "relation": "MODIFIED_IN"
+    },
+    {
+      "source": "cache/cache_manager.py",
+      "target": "RedisCache",
+      "relation": "CONFIGURES"
+    },
+    {
+      "source": "RedisCache",
+      "target": "CatalogGateway",
+      "relation": "ACCELERATES"
+    },
+    {
+      "source": "Commit_512d",
+      "target": "payments/payment_webhook.py",
+      "relation": "MODIFIED_IN"
+    },
+    {
+      "source": "payments/payment_webhook.py",
+      "target": "WebhookWorker",
+      "relation": "EXECUTES_IN"
+    },
+    {
+      "source": "WebhookWorker",
+      "target": "BillingLedgerService",
+      "relation": "UPDATES"
+    },
+    {
+      "source": "Commit_839e",
+      "target": "middleware/cors_middleware.py",
+      "relation": "MODIFIED_IN"
+    },
+    {
+      "source": "middleware/cors_middleware.py",
+      "target": "APIGateway",
+      "relation": "ENFORCED_BY"
+    },
+    {
+      "source": "APIGateway",
+      "target": "WebDashboard",
+      "relation": "SERVES"
+    },
+    {
+      "source": "Commit_204f",
+      "target": "workers/queue_consumer.py",
+      "relation": "MODIFIED_IN"
+    },
+    {
+      "source": "workers/queue_consumer.py",
+      "target": "NotificationWorker",
+      "relation": "RUNS_IN"
+    },
+    {
+      "source": "NotificationWorker",
+      "target": "AuthService",
+      "relation": "DELIVERS_FOR"
+    },
+    {
+      "source": "Commit_615g",
+      "target": "media/media_processor.py",
+      "relation": "MODIFIED_IN"
+    },
+    {
+      "source": "media/media_processor.py",
+      "target": "MediaService",
+      "relation": "USED_BY"
+    },
+    {
+      "source": "MediaService",
+      "target": "UserProfileAPI",
+      "relation": "CALLS"
+    },
+    {
+      "source": "Commit_952h",
+      "target": "search/search_service.py",
+      "relation": "MODIFIED_IN"
+    },
+    {
+      "source": "search/search_service.py",
+      "target": "SearchAPI",
+      "relation": "POWERS"
+    },
+    {
+      "source": "SearchAPI",
+      "target": "PostgresPrimary",
+      "relation": "QUERIES"
+    },
+    {
+      "source": "Commit_318j",
+      "target": "billing/billing_scheduler.py",
+      "relation": "MODIFIED_IN"
+    },
+    {
+      "source": "billing/billing_scheduler.py",
+      "target": "BillingCronJob",
+      "relation": "SCHEDULES"
+    },
+    {
+      "source": "BillingCronJob",
+      "target": "SubscriptionService",
+      "relation": "TRIGGERS"
+    },
+    {
+      "source": "Commit_741k",
+      "target": "integrations/external_client.py",
+      "relation": "MODIFIED_IN"
+    },
+    {
+      "source": "integrations/external_client.py",
+      "target": "PartnerSyncService",
+      "relation": "USED_BY"
+    },
+    {
+      "source": "PartnerSyncService",
+      "target": "ShippingAPI",
+      "relation": "FEEDS"
+    },
+    {
+      "source": "Commit_884m",
+      "target": "deploy/requirements.txt",
+      "relation": "MODIFIED_IN"
+    },
+    {
+      "source": "deploy/requirements.txt",
+      "target": "ReleasePipeline",
+      "relation": "BUILDS"
+    },
+    {
+      "source": "ReleasePipeline",
+      "target": "CheckoutAPI",
+      "relation": "DEPLOYS"
+    },
+    {
+      "source": "Commit_129n",
+      "target": "middleware/rate_limiter.py",
+      "relation": "MODIFIED_IN"
+    },
+    {
+      "source": "middleware/rate_limiter.py",
+      "target": "RateLimitGuard",
+      "relation": "CONFIGURES"
+    },
+    {
+      "source": "RateLimitGuard",
+      "target": "APIGateway",
+      "relation": "PROTECTS"
+    }
+  ]
+}

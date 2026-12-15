@@ -1,0 +1,678 @@
+{
+  "dedup_keys": {
+    "default::github:evt-live-101": {
+      "metadata": {
+        "source": "github",
+        "service": "payments-api"
+      },
+      "created_at": "2026-12-03T14:10:00.523609+00:00"
+    },
+    "default::webhook:evt-test-102": {
+      "metadata": {
+        "source": "webhook",
+        "service": "unknown-service"
+      },
+      "created_at": "2026-12-06T10:09:19.128001+00:00"
+    }
+  },
+  "trace_checkpoints": {
+    "default::tr-c0c9db2b8f2c": {
+      "payload": {
+        "query": "coffie machine",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-03T14:04:15.581205+00:00"
+      },
+      "updated_at": "2026-12-03T14:04:15.581284+00:00"
+    },
+    "default::tr-205419d385a7": {
+      "payload": {
+        "query": "rate_limiter returning HTTP 429 on burst traffic",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-03T14:22:22.377399+00:00"
+      },
+      "updated_at": "2026-12-03T14:22:22.377438+00:00"
+    },
+    "default::tr-8ad6fc9e74bf": {
+      "payload": {
+        "query": "403 error on protected endpoints after token refresh",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-03T14:22:38.505174+00:00"
+      },
+      "updated_at": "2026-12-03T14:22:38.505202+00:00"
+    },
+    "default::tr-4fcd8ceebd5b": {
+      "payload": {
+        "query": "database connection pool exhausted under high concurrency",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-03T14:23:39.250351+00:00"
+      },
+      "updated_at": "2026-12-03T14:23:39.250375+00:00"
+    },
+    "default::tr-cda9855f3bdd": {
+      "payload": {
+        "query": "random coffee machine outage in office pantry",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-03T14:23:41.018407+00:00"
+      },
+      "updated_at": "2026-12-03T14:23:41.018440+00:00"
+    },
+    "default::tr-4490d6e2b3af": {
+      "payload": {
+        "query": "rate_limiter returning HTTP 429 on burst traffic",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-03T14:30:07.265747+00:00"
+      },
+      "updated_at": "2026-12-03T14:30:07.265781+00:00"
+    },
+    "default::tr-5d8c4563eb40": {
+      "payload": {
+        "query": "403 error on protected endpoints after token refresh",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-03T14:30:18.020596+00:00"
+      },
+      "updated_at": "2026-12-03T14:30:18.020619+00:00"
+    },
+    "default::tr-cfda549ecab8": {
+      "payload": {
+        "query": "database connection pool exhausted under high concurrency",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-03T14:31:11.188284+00:00"
+      },
+      "updated_at": "2026-12-03T14:31:11.188322+00:00"
+    },
+    "default::tr-f33523a6aa31": {
+      "payload": {
+        "query": "random coffee machine outage in office pantry",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-03T14:31:26.023969+00:00"
+      },
+      "updated_at": "2026-12-03T14:31:26.024107+00:00"
+    },
+    "default::tr-11ae2017fdf9": {
+      "payload": {
+        "query": "error 404",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-06T09:54:26.652063+00:00"
+      },
+      "updated_at": "2026-12-06T09:54:26.652110+00:00"
+    },
+    "default::tr-701f8ae2108f": {
+      "payload": {
+        "query": "rate_limiter returning HTTP 429 on burst traffic",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-06T09:55:13.102445+00:00"
+      },
+      "updated_at": "2026-12-06T09:55:13.102475+00:00"
+    },
+    "default::tr-10968c7de327": {
+      "payload": {
+        "query": "403 error on protected endpoints after token refresh",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-06T09:55:35.843734+00:00"
+      },
+      "updated_at": "2026-12-06T09:55:35.843780+00:00"
+    },
+    "default::tr-eb36acd676aa": {
+      "payload": {
+        "query": "database connection pool exhausted under high concurrency",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-06T09:55:51.389371+00:00"
+      },
+      "updated_at": "2026-12-06T09:55:51.389565+00:00"
+    },
+    "default::tr-cc9e66ad767f": {
+      "payload": {
+        "query": "random coffee machine outage in office pantry",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-06T09:55:53.101900+00:00"
+      },
+      "updated_at": "2026-12-06T09:55:53.101928+00:00"
+    },
+    "default::tr-2bb538bc7520": {
+      "payload": {
+        "query": "rate_limiter returning HTTP 429 on burst traffic",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-06T10:15:30.418093+00:00"
+      },
+      "updated_at": "2026-12-06T10:15:30.418122+00:00"
+    },
+    "default::tr-d62bdf2f7a1b": {
+      "payload": {
+        "query": "403 error on protected endpoints after token refresh",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-06T10:15:38.805418+00:00"
+      },
+      "updated_at": "2026-12-06T10:15:38.805509+00:00"
+    },
+    "default::tr-3bbb7bab7d04": {
+      "payload": {
+        "query": "database connection pool exhausted under high concurrency",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-06T10:16:05.422451+00:00"
+      },
+      "updated_at": "2026-12-06T10:16:05.422480+00:00"
+    },
+    "default::tr-4543ef6e5193": {
+      "payload": {
+        "query": "random coffee machine outage in office pantry",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-06T10:16:13.094030+00:00"
+      },
+      "updated_at": "2026-12-06T10:16:13.094056+00:00"
+    },
+    "default::tr-2b1bfd2d0219": {
+      "payload": {
+        "query": "rate_limiter returning HTTP 429 on burst traffic",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-06T10:16:22.327066+00:00"
+      },
+      "updated_at": "2026-12-06T10:16:22.327083+00:00"
+    },
+    "default::tr-8edbf5f041ce": {
+      "payload": {
+        "query": "database connection pool exhausted under high concurrency",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-06T14:48:24.031301+00:00"
+      },
+      "updated_at": "2026-12-06T14:48:24.031353+00:00"
+    },
+    "default::tr-67544704f1e4": {
+      "payload": {
+        "query": "random coffee machine outage in office pantry",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-06T14:48:24.338438+00:00"
+      },
+      "updated_at": "2026-12-06T14:48:24.338466+00:00"
+    },
+    "default::tr-7fa872550e3b": {
+      "payload": {
+        "query": "rate_limiter returning HTTP 429 on burst traffic",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-06T14:48:28.308925+00:00"
+      },
+      "updated_at": "2026-12-06T14:48:28.308976+00:00"
+    },
+    "default::tr-35aa7bc9dff0": {
+      "payload": {
+        "query": "403 error on protected endpoints after token refresh",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-06T14:48:29.315796+00:00"
+      },
+      "updated_at": "2026-12-06T14:48:29.315830+00:00"
+    },
+    "default::tr-414d8890f8ec": {
+      "payload": {
+        "query": "403 error on protected endpoints after token refresh",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-06T14:48:30.310053+00:00"
+      },
+      "updated_at": "2026-12-06T14:48:30.310098+00:00"
+    },
+    "default::tr-6e8edcadfa92": {
+      "payload": {
+        "query": "database connection pool exhausted under high concurrency",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-06T14:48:30.336447+00:00"
+      },
+      "updated_at": "2026-12-06T14:48:30.336479+00:00"
+    },
+    "default::tr-53d93e3c3756": {
+      "payload": {
+        "query": "random coffee machine outage in office pantry",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-06T14:48:30.366020+00:00"
+      },
+      "updated_at": "2026-12-06T14:48:30.366062+00:00"
+    },
+    "default::tr-ba20499d67e0": {
+      "payload": {
+        "query": "rate_limiter returning HTTP 429 on burst traffic",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-07T11:17:16.261942+00:00"
+      },
+      "updated_at": "2026-12-07T11:17:16.263796+00:00"
+    },
+    "default::tr-c8ee1c13a4ec": {
+      "payload": {
+        "query": "403 error on protected endpoints after token refresh",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-07T11:17:16.438178+00:00"
+      },
+      "updated_at": "2026-12-07T11:17:16.438196+00:00"
+    },
+    "default::tr-f0f0c1f41207": {
+      "payload": {
+        "query": "database connection pool exhausted under high concurrency",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-07T11:17:16.470195+00:00"
+      },
+      "updated_at": "2026-12-07T11:17:16.470237+00:00"
+    },
+    "default::tr-f69f885ea649": {
+      "payload": {
+        "query": "random coffee machine outage in office pantry",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-07T11:17:16.499265+00:00"
+      },
+      "updated_at": "2026-12-07T11:17:16.499284+00:00"
+    },
+    "default::tr-c6d67313972f": {
+      "payload": {
+        "query": "rate_limiter returning HTTP 429 on burst traffic",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-07T11:24:26.852665+00:00"
+      },
+      "updated_at": "2026-12-07T11:24:26.852689+00:00"
+    },
+    "default::tr-1e800e6dac49": {
+      "payload": {
+        "query": "403 error on protected endpoints after token refresh",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-07T11:24:26.910114+00:00"
+      },
+      "updated_at": "2026-12-07T11:24:26.910148+00:00"
+    },
+    "default::tr-c3a165b83a62": {
+      "payload": {
+        "query": "database connection pool exhausted under high concurrency",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-07T11:24:26.951976+00:00"
+      },
+      "updated_at": "2026-12-07T11:24:26.951992+00:00"
+    },
+    "default::tr-0c61ac53d0e9": {
+      "payload": {
+        "query": "random coffee machine outage in office pantry",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-07T11:24:26.982922+00:00"
+      },
+      "updated_at": "2026-12-07T11:24:26.982981+00:00"
+    },
+    "default::tr-b0df3297eaac": {
+      "payload": {
+        "query": "error 404",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-09T10:54:30.771591+00:00"
+      },
+      "updated_at": "2026-12-09T10:54:30.771845+00:00"
+    },
+    "default::tr-0abcc0331f2d": {
+      "payload": {
+        "query": "projects",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-09T10:57:13.999143+00:00"
+      },
+      "updated_at": "2026-12-09T10:57:13.999200+00:00"
+    },
+    "default::tr-86f4ddbec8fe": {
+      "payload": {
+        "query": "UserProfileAPI",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-09T10:58:10.528146+00:00"
+      },
+      "updated_at": "2026-12-09T10:58:10.528193+00:00"
+    },
+    "default::tr-05346e367310": {
+      "payload": {
+        "query": "Commit_901x -> auth/jwt.py -> AuthService",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-10T13:00:18.919282+00:00"
+      },
+      "updated_at": "2026-12-10T13:00:18.919343+00:00"
+    },
+    "default::tr-9bfe67caaf7b": {
+      "payload": {
+        "query": "Commit_901x -> auth/jwt.py -> AuthService",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-10T13:13:06.911805+00:00"
+      },
+      "updated_at": "2026-12-10T13:13:06.911845+00:00"
+    },
+    "default::tr-a9585bf51f31": {
+      "payload": {
+        "query": "Commit_901x -> auth/jwt.py -> AuthService",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "updated_at": "2026-12-10T13:13:08.871217+00:00"
+      },
+      "updated_at": "2026-12-10T13:13:08.871273+00:00"
+    },
+    "default::tr-973cea2998ae": {
+      "payload": {
+        "query": "Commit_901x -> auth/jwt.py -> AuthService",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "cache_hit": false,
+        "updated_at": "2026-12-12T09:33:56.892316+00:00"
+      },
+      "updated_at": "2026-12-12T09:33:56.893660+00:00"
+    }
+  },
+  "sync_cursors": {}
+}

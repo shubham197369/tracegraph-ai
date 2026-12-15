@@ -1,0 +1,71 @@
+[
+  {
+    "trace_id": "tr-973cea2998ae",
+    "tenant_id": "default",
+    "cache_key": "aa5eecd720f6777c87d95123cd0ae59620b19a8cb1b90c46041d1a60deff6a5c",
+    "query": "Commit_901x -> auth/jwt.py -> AuthService",
+    "distance_threshold": 1.25,
+    "anchor_node": null,
+    "culprit_node": null,
+    "verification_status": "INFERRED_FALLBACK",
+    "created_at": "2026-12-12T09:33:56.906149+00:00",
+    "result": {
+      "query": "Commit_901x -> auth/jwt.py -> AuthService",
+      "early_exit": true,
+      "agents_executed": [
+        "Agent 1: Triage"
+      ],
+      "llm_providers_used": [
+        "groq"
+      ],
+      "fallback_mode": "early_exit_guard",
+      "lookup": {
+        "query": "Commit_901x -> auth/jwt.py -> AuthService",
+        "anchor_node": "AuthService",
+        "distance": 1.2663,
+        "is_weak": true,
+        "reason": "Match distance (1.2663) exceeded threshold (1.25).",
+        "node_details": {
+          "id": "AuthService",
+          "type": "service",
+          "owner": "Auth Team",
+          "title": "Authentication Service",
+          "description": "Handles user login and OTP verification; users wait minutes for login OTP emails."
+        },
+        "upstream_paths": [],
+        "downstream_paths": []
+      },
+      "triage": {
+        "triage_status": "WEAK_MATCH_EXIT",
+        "summary": "Query seeks AuthService in auth/jwt.py but match is weak (distance 1.2663)",
+        "confidence_note": "Distance 1.2663 exceeds 1.25 threshold, indicating low reliability"
+      },
+      "investigation": null,
+      "report": null,
+      "cached": false,
+      "trace_id": "tr-973cea2998ae",
+      "cache_hit": false,
+      "tokens_saved": false,
+      "verification_status": "INFERRED_FALLBACK",
+      "evidence_nodes": [],
+      "confirmed_edges": [],
+      "agent_state": {
+        "trace_id": "tr-973cea2998ae",
+        "steps_taken": 0,
+        "max_steps": 4,
+        "visited_nodes": [],
+        "verified_edges": [],
+        "hypotheses": [],
+        "critic_notes": [
+          "Claimed culprit '' is not present in the live graph.",
+          "No graph tool calls were executed to inspect node context or blast radius."
+        ]
+      },
+      "source_health": {
+        "is_degraded": false,
+        "healthy_sources": [],
+        "degraded_sources": []
+      }
+    }
+  }
+]

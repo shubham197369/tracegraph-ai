@@ -1,0 +1,79 @@
+{
+  "total_cases": 4,
+  "anchor_hit_rate": "1/1",
+  "tool_invocation_rate": "1/1",
+  "avg_latency_ms": 38.79,
+  "p95_latency_ms": 51.7,
+  "fallback_distribution": {
+    "partial_llm_fallback": 2,
+    "deterministic_graph_fallback": 1,
+    "early_exit_guard": 1
+  },
+  "grounding_distribution": {
+    "GROUNDED_IN_GRAPH": 2,
+    "PARTIAL_GRAPH_GROUNDING": 1,
+    "EARLY_EXIT": 1
+  },
+  "results": [
+    {
+      "name": "rate_limiter_429",
+      "query": "rate_limiter returning HTTP 429 on burst traffic",
+      "trace_id": "tr-c6d67313972f",
+      "latency_ms": 27.46,
+      "fallback_mode": "partial_llm_fallback",
+      "early_exit": false,
+      "actual_anchor": "RateLimitGuard",
+      "expected_anchor": "RateLimitGuard",
+      "anchor_passed": true,
+      "tool_calls": 1,
+      "tool_passed": true,
+      "grounding_status": "GROUNDED_IN_GRAPH",
+      "error": null
+    },
+    {
+      "name": "auth_jwt_403",
+      "query": "403 error on protected endpoints after token refresh",
+      "trace_id": "tr-1e800e6dac49",
+      "latency_ms": 51.7,
+      "fallback_mode": "deterministic_graph_fallback",
+      "early_exit": false,
+      "actual_anchor": "Commit_839e",
+      "expected_anchor": null,
+      "anchor_passed": null,
+      "tool_calls": 0,
+      "tool_passed": null,
+      "grounding_status": "PARTIAL_GRAPH_GROUNDING",
+      "error": null
+    },
+    {
+      "name": "db_connection_timeout",
+      "query": "database connection pool exhausted under high concurrency",
+      "trace_id": "tr-c3a165b83a62",
+      "latency_ms": 36.21,
+      "fallback_mode": "partial_llm_fallback",
+      "early_exit": false,
+      "actual_anchor": "Commit_408b",
+      "expected_anchor": null,
+      "anchor_passed": null,
+      "tool_calls": 2,
+      "tool_passed": null,
+      "grounding_status": "GROUNDED_IN_GRAPH",
+      "error": null
+    },
+    {
+      "name": "unknown_noise_query",
+      "query": "random coffee machine outage in office pantry",
+      "trace_id": "tr-0c61ac53d0e9",
+      "latency_ms": 39.78,
+      "fallback_mode": "early_exit_guard",
+      "early_exit": true,
+      "actual_anchor": "workers/queue_consumer.py",
+      "expected_anchor": null,
+      "anchor_passed": null,
+      "tool_calls": 0,
+      "tool_passed": null,
+      "grounding_status": "EARLY_EXIT",
+      "error": null
+    }
+  ]
+}
