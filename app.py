@@ -14,7 +14,3 @@ with gr.Blocks(title="TraceGraph AI Backend") as demo:
     gr.Markdown("Open `/docs` for interactive Swagger API documentation.")
 
 app = gr.mount_gradio_app(fastapi_app, demo, path="/gradio")
-
-if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=7860)
