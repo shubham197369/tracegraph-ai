@@ -1,0 +1,15 @@
+import sys
+from pathlib import Path
+import gradio as gr
+
+ROOT_DIR = Path(__file__).resolve().parent
+BACKEND_DIR = ROOT_DIR / "backend"
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from backend.main import app as fastapi_app
+
+with gr.Blocks(title="TraceGraph AI Backend") as demo:
+    gr.Markdown("## TraceGraph AI Backend Running")
+
+app = gr.mount_gradio_app(demo, fastapi_app, path="/")
