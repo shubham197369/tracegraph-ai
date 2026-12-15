@@ -1,3 +1,12 @@
+---
+title: TraceGraph AI API
+emoji: 🔍
+colorFrom: blue
+colorTo: indigo
+sdk: gradio
+app_file: app.py
+pinned: false
+---
 # TraceGraph AI
 
 An incident root-cause analysis and investigation workspace combining a FastAPI backend, a Next.js frontend, Neon PostgreSQL, ChromaDB, and graph-based retrieval/analysis workflows, orchestrated locally with Docker Compose.
