@@ -1,5 +1,190 @@
 [
   {
+    "trace_id": "tr-4ead5dc32bda",
+    "tenant_id": "default",
+    "cache_key": "d0f12ef0183c506d894b9a4e17a27a799c070860dc5c76ead1b4baf3dff037e9",
+    "query": "PAYMENT",
+    "distance_threshold": 1.25,
+    "anchor_node": null,
+    "culprit_node": null,
+    "verification_status": "INFERRED_FALLBACK",
+    "created_at": "2026-12-17T13:40:18.905550+00:00",
+    "result": {
+      "query": "PAYMENT",
+      "early_exit": false,
+      "agents_executed": [
+        "Agent 1: Triage",
+        "Agent 2: Causal Investigator",
+        "Agent 3: Remediation Reporter"
+      ],
+      "llm_providers_used": [
+        "groq",
+        "groq",
+        "groq"
+      ],
+      "fallback_mode": "llm_full",
+      "lookup": {
+        "query": "PAYMENT",
+        "anchor_node": "payments/payment_webhook.py",
+        "distance": 1.1377,
+        "is_weak": false,
+        "reason": "Strong semantic match found.",
+        "node_details": {
+          "id": "payments/payment_webhook.py",
+          "type": "folder",
+          "owner": "Payments Team",
+          "title": "Payments Webhook Folder",
+          "description": "Handles third-party payment provider webhooks, signature verification, and settlement events."
+        },
+        "upstream_paths": [
+          [
+            "Commit_512d",
+            "payments/payment_webhook.py"
+          ]
+        ],
+        "downstream_paths": [
+          [
+            "payments/payment_webhook.py",
+            "WebhookWorker",
+            "BillingLedgerService"
+          ]
+        ]
+      },
+      "triage": {
+        "triage_status": "PROCEED",
+        "summary": "Payment query strongly matches payments/payment_webhook.py",
+        "confidence_note": "Distance 1.1377 with strong semantic match, reliable"
+      },
+      "investigation": {
+        "culprit_node": "Commit_512d",
+        "causal_chain": [
+          "Commit_512d",
+          "payments/payment_webhook.py",
+          "WebhookWorker",
+          "BillingLedgerService"
+        ],
+        "propagation_summary": "Commit_512d modified payments/payment_webhook.py by removing the idempotency\u2011key check. The webhook folder is executed by WebhookWorker, which now processes duplicate webhook events. These duplicates are forwarded to BillingLedgerService, causing ledger inconsistencies and failures downstream.",
+        "verification_status": "PARTIAL_GRAPH_GROUNDING",
+        "evidence_nodes": [
+          "payments/payment_webhook.py",
+          "Commit_512d",
+          "WebhookWorker",
+          "BillingLedgerService"
+        ]
+      },
+      "report": {
+        "root_cause": "Removal of the idempotency\u2011key check in payments/payment_webhook.py (Commit_512d) allowed duplicate webhook events to be processed, causing ledger inconsistencies.",
+        "culprit_node": "Commit_512d",
+        "affected_chain": [
+          "Commit_512d",
+          "payments/payment_webhook.py",
+          "WebhookWorker",
+          "BillingLedgerService"
+        ],
+        "impacted_teams": [
+          "Finance Systems Team",
+          "Payments Team"
+        ],
+        "severity": "P1",
+        "recommended_fix": "Revert Commit_512d or re\u2011add the idempotency\u2011key validation in payments/payment_webhook.py, run integration tests, and redeploy the webhook service to stop duplicate processing.",
+        "tools_invoked": [
+          {
+            "tool": "get_node_context",
+            "arguments": {
+              "node_id": "Commit_512d"
+            },
+            "result": {
+              "found": true,
+              "node_id": "Commit_512d",
+              "details": {
+                "type": "commit",
+                "title": "Remove idempotency key check in payment_webhook.py",
+                "description": "Bypassed duplicate event deduplication to speed up payment gateway callback processing.",
+                "owner": "Payments Team",
+                "incident_queries": [
+                  "Customers charged twice on single payment gateway callback",
+                  "Duplicate invoice generation triggered by webhook retries"
+                ]
+              },
+              "incoming_dependencies": [],
+              "outgoing_dependencies": [
+                {
+                  "target": "payments/payment_webhook.py",
+                  "relation": "MODIFIED_IN",
+                  "target_type": "folder",
+                  "target_title": "Payments Webhook Folder"
+                }
+              ]
+            }
+          },
+          {
+            "tool": "get_node_context",
+            "arguments": {
+              "node_id": "payments/payment_webhook.py"
+            },
+            "result": {
+              "found": true,
+              "node_id": "payments/payment_webhook.py",
+              "details": {
+                "type": "folder",
+                "title": "Payments Webhook Folder",
+                "description": "Handles third-party payment provider webhooks, signature verification, and settlement events.",
+                "owner": "Payments Team"
+              },
+              "incoming_dependencies": [
+                {
+                  "source": "Commit_512d",
+                  "relation": "MODIFIED_IN",
+                  "source_type": "commit",
+                  "source_title": "Remove idempotency key check in payment_webhook.py"
+                }
+              ],
+              "outgoing_dependencies": [
+                {
+                  "target": "WebhookWorker",
+                  "relation": "EXECUTES_IN",
+                  "target_type": "worker",
+                  "target_title": "Payment Webhook Consumer"
+                }
+              ]
+            }
+          }
+        ],
+        "verification_status": "GROUNDED_IN_GRAPH",
+        "evidence_nodes": [
+          "payments/payment_webhook.py",
+          "Commit_512d",
+          "WebhookWorker",
+          "BillingLedgerService"
+        ]
+      },
+      "cached": false,
+      "trace_id": "tr-4ead5dc32bda",
+      "cache_hit": false,
+      "tokens_saved": false,
+      "verification_status": "INFERRED_FALLBACK",
+      "evidence_nodes": [],
+      "confirmed_edges": [],
+      "agent_state": {
+        "trace_id": "tr-4ead5dc32bda",
+        "steps_taken": 0,
+        "max_steps": 4,
+        "visited_nodes": [],
+        "verified_edges": [],
+        "hypotheses": [],
+        "critic_notes": [
+          "Claimed culprit '' is not present in the live graph.",
+          "No graph tool calls were executed to inspect node context or blast radius."
+        ]
+      },
+      "source_health": {
+        "is_degraded": false,
+        "healthy_sources": [],
+        "degraded_sources": []
+      }
+    }
+  },
+  {
     "trace_id": "tr-973cea2998ae",
     "tenant_id": "default",
     "cache_key": "aa5eecd720f6777c87d95123cd0ae59620b19a8cb1b90c46041d1a60deff6a5c",

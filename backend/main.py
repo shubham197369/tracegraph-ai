@@ -1,17 +1,27 @@
 from contextlib import asynccontextmanager
+import base64
 from datetime import datetime, timezone
 import hashlib
+import hmac
 import json
 import os
 from pathlib import Path
+import sqlite3
 import tempfile
 from typing import Any
 import uuid
 
-from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Body, Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 import networkx as nx
 from pydantic import BaseModel, Field
+
+try:
+    from dotenv import load_dotenv  # type: ignore
+
+    load_dotenv()
+except Exception:  # pragma: no cover
+    pass
 
 from backend.agents.agentic_engine import AgentState, verify_and_critique_finding
 from backend.agents.orchestrator import run_incident_pipeline
@@ -30,6 +40,21 @@ from backend.resilience.circuit_breaker_dlq import (
     execute_with_retry,
 )
 from backend.storage.crash_safe_store import CrashSafePersistenceEngine
+
+try:
+    import bcrypt  # type: ignore
+except Exception:  # pragma: no cover
+    bcrypt = None
+
+try:
+    import psycopg  # type: ignore
+except Exception:  # pragma: no cover
+    psycopg = None
+
+try:
+    import psycopg2  # type: ignore
+except Exception:  # pragma: no cover
+    psycopg2 = None
 
 APP_STATE: dict[str, Any] = {}
 
@@ -62,6 +87,398 @@ mcp_registry = build_default_mcp_registry(
     ),
 )
 mcp_bridge = MCPClientBridge(mcp_registry)
+
+# --- Auth, Approval Gate & 90-120s CTO Demo Config ---
+DATABASE_URL = (os.getenv("DATABASE_URL") or "").strip()
+AUTH_SECRET = (
+    os.getenv("TRACEGRAPH_AUTH_SECRET")
+    or os.getenv("JWT_SECRET")
+    or "tracegraph-dev-secret-change-in-env-2026"
+)
+OWNER_EMAIL = (os.getenv("TRACEGRAPH_OWNER_EMAIL") or "").strip().lower()
+OWNER_PASSWORD = os.getenv("TRACEGRAPH_OWNER_PASSWORD") or ""
+CTO_DEMO_PASS = (os.getenv("TRACEGRAPH_CTO_DEMO_PASS") or "CTO-DEMO-2026").strip()
+
+DEMO_MIN_SECONDS = 90
+DEMO_MAX_SECONDS = 120
+DEMO_DEFAULT_SECONDS = 90
+DEMO_USER_COOLDOWN_SECONDS = 24 * 3600
+DEMO_MAX_PER_IP_24H = 12
+DEMO_MAX_GLOBAL_PER_DAY = 40
+
+
+def _b64url_encode(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def _b64url_decode(segment: str) -> bytes:
+    padded = segment + "=" * ((4 - len(segment) % 4) % 4)
+    return base64.urlsafe_b64decode(padded.encode("ascii"))
+
+
+def _create_jwt(payload: dict[str, Any]) -> str:
+    header = {"alg": "HS256", "typ": "JWT"}
+    h_b64 = _b64url_encode(json.dumps(header, separators=(",", ":")).encode("utf-8"))
+    p_b64 = _b64url_encode(json.dumps(payload, separators=(",", ":"), default=str).encode("utf-8"))
+    signing_input = f"{h_b64}.{p_b64}".encode("ascii")
+    sig = hmac.new(AUTH_SECRET.encode("utf-8"), signing_input, hashlib.sha256).digest()
+    return f"{h_b64}.{p_b64}.{_b64url_encode(sig)}"
+
+
+def _verify_jwt(token: str) -> dict[str, Any]:
+    parts = token.strip().split(".")
+    if len(parts) != 3:
+        raise HTTPException(status_code=401, detail="Invalid token format")
+    h_b64, p_b64, s_b64 = parts
+    signing_input = f"{h_b64}.{p_b64}".encode("ascii")
+    expected_sig = hmac.new(AUTH_SECRET.encode("utf-8"), signing_input, hashlib.sha256).digest()
+    try:
+        actual_sig = _b64url_decode(s_b64)
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail="Malformed token signature") from exc
+
+    if not hmac.compare_digest(expected_sig, actual_sig):
+        raise HTTPException(status_code=401, detail="Invalid token signature")
+
+    try:
+        payload = json.loads(_b64url_decode(p_b64).decode("utf-8"))
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail="Malformed token claims") from exc
+
+    exp = payload.get("exp")
+    now_ts = int(datetime.now(timezone.utc).timestamp())
+    if exp is None or int(exp) <= now_ts:
+        raise HTTPException(
+            status_code=401,
+            detail={
+                "code": "session_or_demo_expired",
+                "message": "Session or CTO demo window expired. Continue with Staff access or wait for Owner approval.",
+            },
+        )
+    return payload
+
+
+def _hash_password(password: str) -> str:
+    if bcrypt is not None:
+        hashed = bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt())
+        return f"bcrypt${hashed.decode('utf-8')}"
+    salt = uuid.uuid4().hex
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120_000).hex()
+    return f"pbkdf2${salt}${digest}"
+
+
+def _verify_password(password: str, stored_hash: str) -> bool:
+    if not password or not stored_hash:
+        return False
+    if stored_hash.startswith("bcrypt$") and bcrypt is not None:
+        raw_hash = stored_hash[len("bcrypt$"):].encode("utf-8")
+        try:
+            return bool(bcrypt.checkpw(password.encode("utf-8"), raw_hash))
+        except Exception:
+            return False
+    if stored_hash.startswith("pbkdf2$"):
+        parts = stored_hash.split("$", 2)
+        if len(parts) == 3:
+            _, salt, expected_hex = parts
+            calc_hex = hashlib.pbkdf2_hmac(
+                "sha256", password.encode("utf-8"), salt.encode("utf-8"), 120_000
+            ).hex()
+            return hmac.compare_digest(calc_hex, expected_hex)
+    return False
+
+
+def _auth_state_file() -> Path:
+    status_info = persistence_engine.status() if hasattr(persistence_engine, "status") else {}
+    state_dir = status_info.get("durable_state_dir")
+    base_dir = Path(state_dir) if state_dir else Path("backend/storage/durable_state")
+    base_dir.mkdir(parents=True, exist_ok=True)
+    return base_dir / "auth_state.db"
+
+
+def _default_auth_store() -> dict[str, Any]:
+    return {
+        "users": {},       # key: normalized email -> user record
+        "demo_runs": [],   # list of demo run timestamps/email/ip/fp
+    }
+
+
+def _open_pg_auth_conn():
+    if not DATABASE_URL.startswith(("postgres://", "postgresql://")):
+        return None, None
+    try:
+        if psycopg is not None:
+            conn = psycopg.connect(DATABASE_URL)
+            with conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS auth_users (
+                            email TEXT PRIMARY KEY,
+                            user_json TEXT NOT NULL
+                        )
+                        """
+                    )
+                    cur.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS auth_demo_runs (
+                            id SERIAL PRIMARY KEY,
+                            run_json TEXT NOT NULL
+                        )
+                        """
+                    )
+            return conn, "psycopg3"
+    except Exception as exc:
+        print("PG PSYCOPG3 AUTH CONNECT WARNING:", exc)
+
+    try:
+        if psycopg2 is not None:
+            conn = psycopg2.connect(DATABASE_URL)
+            with conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS auth_users (
+                            email TEXT PRIMARY KEY,
+                            user_json TEXT NOT NULL
+                        )
+                        """
+                    )
+                    cur.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS auth_demo_runs (
+                            id SERIAL PRIMARY KEY,
+                            run_json TEXT NOT NULL
+                        )
+                        """
+                    )
+            return conn, "psycopg2"
+    except Exception as exc:
+        print("PG PSYCOPG2 AUTH CONNECT WARNING:", exc)
+
+    return None, None
+
+
+def _open_sqlite_auth_conn() -> sqlite3.Connection:
+    conn = sqlite3.connect(str(_auth_state_file()), check_same_thread=False)
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS auth_users (
+            email TEXT PRIMARY KEY,
+            user_json TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS auth_demo_runs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_json TEXT NOT NULL
+        )
+        """
+    )
+    conn.commit()
+    return conn
+
+
+def _load_auth_store() -> dict[str, Any]:
+    users: dict[str, Any] = {}
+    demo_runs: list[dict[str, Any]] = []
+
+    pg_conn, _ = _open_pg_auth_conn()
+    if pg_conn is not None:
+        try:
+            with pg_conn:
+                with pg_conn.cursor() as cur:
+                    cur.execute("SELECT email, user_json FROM auth_users")
+                    for email, raw_json in cur.fetchall():
+                        try:
+                            users[str(email)] = json.loads(raw_json)
+                        except Exception:
+                            pass
+                    cur.execute("SELECT run_json FROM auth_demo_runs ORDER BY id ASC")
+                    for (raw_json,) in cur.fetchall():
+                        try:
+                            demo_runs.append(json.loads(raw_json))
+                        except Exception:
+                            pass
+            return {"users": users, "demo_runs": demo_runs}
+        except Exception as exc:
+            print("PG LOAD AUTH STORE WARNING:", exc)
+        finally:
+            try:
+                pg_conn.close()
+            except Exception:
+                pass
+
+    sq_conn = _open_sqlite_auth_conn()
+    try:
+        for email, raw_json in sq_conn.execute("SELECT email, user_json FROM auth_users").fetchall():
+            try:
+                users[str(email)] = json.loads(raw_json)
+            except Exception:
+                pass
+        for (raw_json,) in sq_conn.execute("SELECT run_json FROM auth_demo_runs ORDER BY id ASC").fetchall():
+            try:
+                demo_runs.append(json.loads(raw_json))
+            except Exception:
+                pass
+        return {"users": users, "demo_runs": demo_runs}
+    finally:
+        sq_conn.close()
+
+
+def _save_auth_store(store: dict[str, Any]) -> None:
+    users: dict[str, Any] = store.get("users") or {}
+    demo_runs: list[dict[str, Any]] = (store.get("demo_runs") or [])[-1000:]
+
+    pg_conn, _ = _open_pg_auth_conn()
+    if pg_conn is not None:
+        try:
+            with pg_conn:
+                with pg_conn.cursor() as cur:
+                    cur.execute("DELETE FROM auth_users")
+                    for email, record in users.items():
+                        cur.execute(
+                            "INSERT INTO auth_users (email, user_json) VALUES (%s, %s)",
+                            (str(email).strip().lower(), json.dumps(record, default=str)),
+                        )
+                    cur.execute("DELETE FROM auth_demo_runs")
+                    for run in demo_runs:
+                        cur.execute(
+                            "INSERT INTO auth_demo_runs (run_json) VALUES (%s)",
+                            (json.dumps(run, default=str),),
+                        )
+            return
+        except Exception as exc:
+            print("PG SAVE AUTH STORE WARNING:", exc)
+        finally:
+            try:
+                pg_conn.close()
+            except Exception:
+                pass
+
+    sq_conn = _open_sqlite_auth_conn()
+    try:
+        with sq_conn:
+            sq_conn.execute("DELETE FROM auth_users")
+            for email, record in users.items():
+                sq_conn.execute(
+                    "INSERT INTO auth_users (email, user_json) VALUES (?, ?)",
+                    (str(email).strip().lower(), json.dumps(record, default=str)),
+                )
+            sq_conn.execute("DELETE FROM auth_demo_runs")
+            for run in demo_runs:
+                sq_conn.execute(
+                    "INSERT INTO auth_demo_runs (run_json) VALUES (?)",
+                    (json.dumps(run, default=str),),
+                )
+    finally:
+        sq_conn.close()
+
+
+def _seed_owner_if_configured() -> None:
+    if not OWNER_EMAIL or not OWNER_PASSWORD:
+        return
+    store = _load_auth_store()
+    users: dict[str, Any] = store["users"]
+    if OWNER_EMAIL not in users:
+        users[OWNER_EMAIL] = {
+            "user_id": f"usr-{uuid.uuid4().hex[:10]}",
+            "email": OWNER_EMAIL,
+            "name": "TraceGraph Owner",
+            "password_hash": _hash_password(OWNER_PASSWORD),
+            "role": "owner",
+            "requested_role": "owner",
+            "approval_status": "approved",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "approved_at": datetime.now(timezone.utc).isoformat(),
+        }
+        _save_auth_store(store)
+
+
+def _extract_client_ip(request: Request) -> str:
+    xff = request.headers.get("x-forwarded-for") or ""
+    if xff:
+        first_ip = xff.split(",")[0].strip()
+        if first_ip:
+            return first_ip
+    return request.client.host if request.client else "unknown-ip"
+
+
+def _build_device_fingerprint(request: Request, email: str = "") -> str:
+    ua = request.headers.get("user-agent") or ""
+    accept_lang = request.headers.get("accept-language") or ""
+    raw = f"{email.strip().lower()}|{ua.strip()}|{accept_lang.strip()}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
+
+
+def _get_current_user(
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any] | None:
+    if not authorization:
+        return None
+    parts = authorization.strip().split(" ", 1)
+    if len(parts) != 2 or parts[0].lower() != "bearer" or not parts[1].strip():
+        raise HTTPException(status_code=401, detail="Missing or malformed Bearer token")
+    claims = _verify_jwt(parts[1].strip())
+    now_ts = int(datetime.now(timezone.utc).timestamp())
+    exp_ts = int(claims.get("exp") or 0)
+    return {
+        "user_id": claims.get("sub"),
+        "email": claims.get("email"),
+        "name": claims.get("name"),
+        "role": claims.get("role", "staff"),
+        "approval_status": claims.get("approval_status", "approved"),
+        "is_demo": bool(claims.get("is_demo", False)),
+        "expires_at": exp_ts,
+        "remaining_seconds": max(0, exp_ts - now_ts),
+    }
+
+
+def require_authenticated_user(
+    current_user: dict[str, Any] | None = Depends(_get_current_user),
+) -> dict[str, Any]:
+    if not current_user:
+        raise HTTPException(
+            status_code=401,
+            detail={
+                "code": "login_required",
+                "message": "Please sign in or start a 90-120s CTO Demo from the Login gate.",
+            },
+        )
+    return current_user
+
+
+def require_write_or_demo_access(
+    current_user: dict[str, Any] = Depends(require_authenticated_user),
+) -> dict[str, Any]:
+    role = str(current_user.get("role") or "staff").lower()
+    is_demo = bool(current_user.get("is_demo", False))
+    remaining = int(current_user.get("remaining_seconds") or 0)
+
+    if role in {"owner", "management"}:
+        return current_user
+    if is_demo and role == "demo_management" and remaining > 0:
+        return current_user
+
+    raise HTTPException(
+        status_code=403,
+        detail={
+            "code": "management_or_demo_required",
+            "message": (
+                "Staff role has read/analyze access only. Start a 90-120s CTO Demo or wait for "
+                "Owner approval for Management/Owner write & connector actions."
+            ),
+        },
+    )
+
+
+def require_owner_role(
+    current_user: dict[str, Any] = Depends(require_authenticated_user),
+) -> dict[str, Any]:
+    if str(current_user.get("role") or "").lower() != "owner" or bool(current_user.get("is_demo", False)):
+        raise HTTPException(status_code=403, detail="Owner privileges required")
+    return current_user
 
 
 # --- History + Same-Query Cache Helpers ---
@@ -326,6 +743,7 @@ def _finalize_analysis_response(
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    _seed_owner_if_configured()
     graph, collection = load_incident_graph_and_index()
     APP_STATE["graph"] = graph
     APP_STATE["collection"] = collection
@@ -355,6 +773,35 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+class RegisterRequest(BaseModel):
+    email: str = Field(..., min_length=4)
+    password: str = Field(..., min_length=6)
+    name: str = Field(default="")
+    requested_role: str = Field(default="staff")
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(..., min_length=4)
+    password: str = Field(..., min_length=1)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(..., min_length=1)
+    new_password: str = Field(..., min_length=6, max_length=128)
+
+
+class ApproveUserRequest(BaseModel):
+    email: str = Field(..., min_length=4)
+    role: str = Field(default="staff", description="'staff', 'management', or 'owner'")
+    approve: bool = Field(default=True)
+
+
+class CtoDemoRequest(BaseModel):
+    email: str = Field(default="")
+    demo_pass: str = Field(default="")
+    duration_seconds: int = Field(default=DEMO_DEFAULT_SECONDS, ge=DEMO_MIN_SECONDS, le=DEMO_MAX_SECONDS)
 
 
 class AnalyzeRequest(BaseModel):
@@ -394,6 +841,296 @@ def _ensure_state() -> tuple[Any, Any]:
     return graph, collection
 
 
+@app.post("/auth/register")
+def register_user(req: RegisterRequest):
+    _seed_owner_if_configured()
+    email = req.email.strip().lower()
+    if "@" not in email:
+        raise HTTPException(status_code=400, detail="Valid email is required")
+
+    store = _load_auth_store()
+    users: dict[str, Any] = store["users"]
+
+    if email in users:
+        existing = users[email]
+        return {
+            "status": "waiting_for_admin_approval" if existing.get("approval_status") != "approved" else "already_registered",
+            "message": (
+                "Waiting for admin approval"
+                if existing.get("approval_status") != "approved"
+                else "Account already approved. Please sign in."
+            ),
+            "email": email,
+            "role": existing.get("role", "staff"),
+            "approval_status": existing.get("approval_status", "pending_approval"),
+        }
+
+    is_configured_owner = bool(OWNER_EMAIL and email == OWNER_EMAIL)
+    user_record = {
+        "user_id": f"usr-{uuid.uuid4().hex[:10]}",
+        "email": email,
+        "name": (req.name or email.split("@")[0]).strip(),
+        "password_hash": _hash_password(req.password),
+        "role": "owner" if is_configured_owner else "staff",
+        "requested_role": (req.requested_role or "staff").strip().lower(),
+        "approval_status": "approved" if is_configured_owner else "pending_approval",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "approved_at": datetime.now(timezone.utc).isoformat() if is_configured_owner else None,
+    }
+    users[email] = user_record
+    _save_auth_store(store)
+
+    return {
+        "status": "approved" if is_configured_owner else "waiting_for_admin_approval",
+        "message": (
+            "Owner account ready. You can sign in now."
+            if is_configured_owner
+            else "Registered. Waiting for admin approval before accessing the console."
+        ),
+        "user_id": user_record["user_id"],
+        "email": email,
+        "role": user_record["role"],
+        "approval_status": user_record["approval_status"],
+    }
+
+
+@app.post("/auth/login")
+def login_user(req: LoginRequest):
+    _seed_owner_if_configured()
+    email = req.email.strip().lower()
+    store = _load_auth_store()
+    user = store["users"].get(email)
+
+    if not user or not _verify_password(req.password, str(user.get("password_hash") or "")):
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+
+    approval_status = str(user.get("approval_status") or "pending_approval")
+    if approval_status != "approved":
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "waiting_for_admin_approval",
+                "status": "waiting_for_admin_approval",
+                "message": "Waiting for admin approval",
+                "email": email,
+                "role": user.get("role", "staff"),
+            },
+        )
+
+    now_ts = int(datetime.now(timezone.utc).timestamp())
+    ttl_seconds = 12 * 3600
+    role = str(user.get("role") or "staff")
+    token = _create_jwt({
+        "sub": user["user_id"],
+        "email": user["email"],
+        "name": user.get("name") or email.split("@")[0],
+        "role": role,
+        "approval_status": "approved",
+        "is_demo": False,
+        "iat": now_ts,
+        "exp": now_ts + ttl_seconds,
+    })
+
+    return {
+        "status": "authenticated",
+        "access_token": token,
+        "token_type": "bearer",
+        "expires_in": ttl_seconds,
+        "user": {
+            "user_id": user["user_id"],
+            "email": user["email"],
+            "name": user.get("name") or email.split("@")[0],
+            "role": role,
+            "approval_status": "approved",
+            "is_demo": False,
+        },
+    }
+
+
+@app.post("/auth/change-password")
+def change_user_password(
+    req: ChangePasswordRequest,
+    current_user: dict[str, Any] = Depends(require_authenticated_user),
+):
+    if bool(current_user.get("is_demo", False)):
+        raise HTTPException(status_code=403, detail="Password change is disabled during CTO demo mode")
+
+    email = str(current_user.get("email") or "").strip().lower()
+    store = _load_auth_store()
+    user = store["users"].get(email)
+    if not user:
+        raise HTTPException(status_code=404, detail="User account not found")
+
+    if not _verify_password(req.current_password, str(user.get("password_hash") or "")):
+        raise HTTPException(status_code=400, detail="Current password is incorrect")
+
+    user["password_hash"] = _hash_password(req.new_password)
+    user["password_updated_at"] = datetime.now(timezone.utc).isoformat()
+    _save_auth_store(store)
+
+    return {
+        "status": "password_updated",
+        "email": email,
+        "message": "Password updated successfully.",
+    }
+
+
+@app.get("/auth/session")
+def get_session_status(current_user: dict[str, Any] = Depends(require_authenticated_user)):
+    return {
+        "authenticated": True,
+        "user": current_user,
+    }
+
+
+@app.post("/auth/cto-demo")
+def start_cto_demo(req: CtoDemoRequest, request: Request):
+    now_ts = int(datetime.now(timezone.utc).timestamp())
+    client_ip = _extract_client_ip(request)
+    email_norm = (req.email or "").strip().lower()
+    fp = _build_device_fingerprint(request, email=email_norm)
+    has_valid_pass = bool(req.demo_pass and hmac.compare_digest(req.demo_pass.strip(), CTO_DEMO_PASS))
+
+    store = _load_auth_store()
+    runs: list[dict[str, Any]] = store.get("demo_runs") or []
+    active_48h_runs = [r for r in runs if int(r.get("ts") or 0) >= now_ts - (48 * 3600)]
+    runs_24h = [r for r in active_48h_runs if int(r.get("ts") or 0) >= now_ts - DEMO_USER_COOLDOWN_SECONDS]
+
+    if len(runs_24h) >= DEMO_MAX_PER_IP_24H * 4 and len(runs_24h) >= DEMO_MAX_GLOBAL_PER_DAY:
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "code": "daily_demo_cap_reached",
+                "message": "Daily CTO demo quota reached for today. Come back after 24 hours or wait for Owner approval.",
+                "retry_after_seconds": DEMO_USER_COOLDOWN_SECONDS,
+            },
+        )
+
+    ip_runs_24h = [r for r in runs_24h if r.get("ip") == client_ip]
+    if len(ip_runs_24h) >= DEMO_MAX_PER_IP_24H and not has_valid_pass:
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "code": "ip_demo_limit_reached",
+                "message": "Demo limit reached for this network in the last 24 hours. Come back after 24 hours.",
+                "retry_after_seconds": DEMO_USER_COOLDOWN_SECONDS,
+            },
+        )
+
+    user_recent = [
+        r for r in runs_24h
+        if (email_norm and r.get("email") == email_norm) or (r.get("fp") == fp)
+    ]
+    if user_recent:
+        last_ts = max(int(r.get("ts") or 0) for r in user_recent)
+        wait_sec = max(1, DEMO_USER_COOLDOWN_SECONDS - (now_ts - last_ts))
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "code": "demo_cooldown_24h",
+                "message": "You have already used your 90-120s CTO demo in the last 24 hours. Come back after 24 hours.",
+                "retry_after_seconds": wait_sec,
+            },
+        )
+
+    duration = max(DEMO_MIN_SECONDS, min(int(req.duration_seconds or DEMO_DEFAULT_SECONDS), DEMO_MAX_SECONDS))
+    demo_id = f"demo-{uuid.uuid4().hex[:10]}"
+    demo_email = email_norm or f"{demo_id}@cto-demo.local"
+
+    active_48h_runs.append({
+        "demo_id": demo_id,
+        "ts": now_ts,
+        "ip": client_ip,
+        "email": demo_email,
+        "fp": fp,
+        "duration_seconds": duration,
+        "via_pass": has_valid_pass,
+    })
+    store["demo_runs"] = active_48h_runs[-1000:]
+    _save_auth_store(store)
+
+    exp_ts = now_ts + duration
+    token = _create_jwt({
+        "sub": demo_id,
+        "email": demo_email,
+        "name": "CTO Demo Reviewer",
+        "role": "demo_management",
+        "approval_status": "demo",
+        "is_demo": True,
+        "iat": now_ts,
+        "exp": exp_ts,
+    })
+
+    return {
+        "status": "demo_started",
+        "access_token": token,
+        "token_type": "bearer",
+        "duration_seconds": duration,
+        "expires_at": exp_ts,
+        "post_expiry_message": "Demo window ended. Now you can continue with Staff access or wait for Owner approval.",
+        "user": {
+            "user_id": demo_id,
+            "email": demo_email,
+            "name": "CTO Demo Reviewer",
+            "role": "demo_management",
+            "approval_status": "demo",
+            "is_demo": True,
+            "remaining_seconds": duration,
+        },
+    }
+
+
+@app.get("/admin/users")
+def list_users_for_owner(_owner: dict[str, Any] = Depends(require_owner_role)):
+    store = _load_auth_store()
+    users = []
+    for u in (store.get("users") or {}).values():
+        users.append({
+            "user_id": u.get("user_id"),
+            "email": u.get("email"),
+            "name": u.get("name"),
+            "role": u.get("role"),
+            "requested_role": u.get("requested_role"),
+            "approval_status": u.get("approval_status"),
+            "created_at": u.get("created_at"),
+            "approved_at": u.get("approved_at"),
+        })
+    return {"count": len(users), "users": users}
+
+
+@app.post("/admin/approve")
+def approve_user_access(
+    req: ApproveUserRequest,
+    _owner: dict[str, Any] = Depends(require_owner_role),
+):
+    email = req.email.strip().lower()
+    target_role = req.role.strip().lower()
+    if target_role not in {"staff", "management", "owner"}:
+        raise HTTPException(status_code=400, detail="Role must be 'staff', 'management', or 'owner'")
+
+    store = _load_auth_store()
+    user = store["users"].get(email)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    if req.approve:
+        user["role"] = target_role
+        user["approval_status"] = "approved"
+        user["approved_at"] = datetime.now(timezone.utc).isoformat()
+    else:
+        user["role"] = "staff"
+        user["approval_status"] = "pending_approval"
+        user["approved_at"] = None
+
+    _save_auth_store(store)
+    return {
+        "status": "updated",
+        "email": email,
+        "role": user["role"],
+        "approval_status": user["approval_status"],
+    }
+
+
 @app.get("/health")
 def health_check():
     graph = APP_STATE.get("graph")
@@ -408,7 +1145,7 @@ def health_check():
 
 
 @app.get("/api/system/resilience")
-def system_resilience_status():
+def system_resilience_status(_user: dict[str, Any] = Depends(require_authenticated_user)):
     return {
         "persistence": persistence_engine.status(),
         "circuit_breakers": {k: v.snapshot() for k, v in breakers.items()},
@@ -422,6 +1159,7 @@ def get_analysis_history(
     tenant_id: str = "default",
     limit: int = 50,
     q: str = "",
+    _user: dict[str, Any] = Depends(require_authenticated_user),
 ):
     safe_limit = max(1, min(int(limit), 200))
     items = _list_analysis_history_entries(tenant_id=tenant_id, limit=safe_limit, q=q)
@@ -432,7 +1170,10 @@ def get_analysis_history(
 
 
 @app.get("/api/history/{trace_id}")
-def get_analysis_history_detail(trace_id: str):
+def get_analysis_history_detail(
+    trace_id: str,
+    _user: dict[str, Any] = Depends(require_authenticated_user),
+):
     record = _get_history_detail_entry(trace_id)
     if not record:
         raise HTTPException(status_code=404, detail="History record not found")
@@ -445,7 +1186,10 @@ def get_analysis_history_detail(trace_id: str):
 
 
 @app.post("/analyze")
-def analyze_incident(payload: AnalyzeRequest):
+def analyze_incident(
+    payload: AnalyzeRequest,
+    _user: dict[str, Any] = Depends(require_authenticated_user),
+):
     graph, collection = _ensure_state()
 
     if not payload.force_refresh:
@@ -481,7 +1225,10 @@ def analyze_incident(payload: AnalyzeRequest):
 
 
 @app.post("/ingest")
-def ingest_text_or_json(payload: IngestTextRequest):
+def ingest_text_or_json(
+    payload: IngestTextRequest,
+    _user: dict[str, Any] = Depends(require_write_or_demo_access),
+):
     graph, collection = _ensure_state()
     summary = ingest_into_graph_and_collection(
         raw_content=payload.content,
@@ -502,6 +1249,7 @@ def ingest_push_event(
     payload: dict[str, Any] = Body(...),
     source: str = "webhook",
     tenant_id: str = "default",
+    _user: dict[str, Any] = Depends(require_write_or_demo_access),
 ):
     graph, _ = _ensure_state()
     normalized = normalize_pushed_event(source=source, payload=payload)
@@ -551,7 +1299,10 @@ def ingest_push_event(
 
 
 @app.post("/api/connectors/pull")
-def pull_from_connector(req: ConnectorPullRequest):
+def pull_from_connector(
+    req: ConnectorPullRequest,
+    _user: dict[str, Any] = Depends(require_write_or_demo_access),
+):
     graph, _ = _ensure_state()
     conn_name = req.connector.strip().lower()
 
@@ -660,6 +1411,7 @@ async def ingest_pdf_document(
     file: UploadFile = File(...),
     default_owner: str = Form(default="Platform Engineering"),
     default_type: str = Form(default="incident_pdf"),
+    _user: dict[str, Any] = Depends(require_write_or_demo_access),
 ):
     filename = file.filename or "uploaded.pdf"
     if not filename.lower().endswith(".pdf"):

@@ -672,6 +672,23 @@
         "updated_at": "2026-12-12T09:33:56.892316+00:00"
       },
       "updated_at": "2026-12-12T09:33:56.893660+00:00"
+    },
+    "default::tr-4ead5dc32bda": {
+      "payload": {
+        "query": "PAYMENT",
+        "anchor_node": null,
+        "verification_status": "INFERRED_FALLBACK",
+        "culprit_node": null,
+        "causal_chain": [],
+        "source_health": {
+          "is_degraded": false,
+          "healthy_sources": [],
+          "degraded_sources": []
+        },
+        "cache_hit": false,
+        "updated_at": "2026-12-17T13:40:18.867577+00:00"
+      },
+      "updated_at": "2026-12-17T13:40:18.867846+00:00"
     }
   },
   "sync_cursors": {}

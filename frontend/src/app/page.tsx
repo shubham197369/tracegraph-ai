@@ -6,25 +6,13 @@ import React, { useEffect, useMemo, useState } from "react";
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 const BG_IMAGE_PATH = "ai-agents.jpg";
 
-const USERS_STORAGE_KEY = "tracegraph_registered_users_v1";
-const SESSION_STORAGE_KEY = "tracegraph_active_session_v1";
+const SESSION_STORAGE_KEY = "tracegraph_active_session_v2";
 const LOCKOUT_STORAGE_KEY = "tracegraph_login_guard_v1";
 
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_DURATION_MS = 60_000;
 
-type UserRole = "owner" | "management" | "local_admin" | "staff";
-
-interface StoredUser {
-  id: string;
-  name: string;
-  email: string;
-  departmentStage: string;
-  role: UserRole;
-  salt: string;
-  passwordHash: string;
-  createdAt: string;
-}
+type UserRole = "owner" | "management" | "local_admin" | "staff" | "demo_management";
 
 interface ActiveSession {
   userId: string;
@@ -32,7 +20,11 @@ interface ActiveSession {
   email: string;
   departmentStage: string;
   role: UserRole;
+  approvalStatus?: string;
+  isDemo?: boolean;
+  expiresAt?: number; // unix epoch seconds
   loggedInAt: string;
+  accessToken?: string;
 }
 
 interface LockoutEntry {
@@ -54,6 +46,7 @@ const ROLE_LABELS: Record<UserRole, string> = {
   management: "Management",
   local_admin: "Local Admin",
   staff: "Staff",
+  demo_management: "CTO Demo (Management Preview)",
 };
 
 const INJECTION_PATTERN =
@@ -71,49 +64,6 @@ function hasSuspiciousInput(value: string): boolean {
   return INJECTION_PATTERN.test(value);
 }
 
-function generateSalt(): string {
-  const bytes = new Uint8Array(16);
-  if (typeof window !== "undefined" && window.crypto?.getRandomValues) {
-    window.crypto.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < bytes.length; i++) {
-      bytes[i] = Math.floor(Math.random() * 256);
-    }
-  }
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-async function hashPasswordWithSalt(password: string, salt: string): Promise<string> {
-  const payload = new TextEncoder().encode(`${salt}:${password}`);
-  if (typeof window !== "undefined" && window.crypto?.subtle) {
-    const digest = await window.crypto.subtle.digest("SHA-256", payload);
-    return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
-  }
-  let h = 2166136261;
-  for (let i = 0; i < payload.length; i++) {
-    h ^= payload[i];
-    h = Math.imul(h, 16777619);
-  }
-  return (h >>> 0).toString(16).padStart(8, "0");
-}
-
-function loadRegisteredUsers(): StoredUser[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = localStorage.getItem(USERS_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as StoredUser[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveRegisteredUsers(users: StoredUser[]): void {
-  if (typeof window === "undefined") return;
-  localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(users));
-}
-
 function loadActiveSession(): ActiveSession | null {
   if (typeof window === "undefined") return null;
   try {
@@ -121,9 +71,28 @@ function loadActiveSession(): ActiveSession | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as ActiveSession;
     if (!parsed?.email || !parsed?.role) return null;
+    if (parsed.isDemo && parsed.expiresAt) {
+      const nowSec = Math.floor(Date.now() / 1000);
+      if (parsed.expiresAt <= nowSec) {
+        return null;
+      }
+    }
     return parsed;
   } catch {
     return null;
+  }
+}
+
+function saveActiveSession(next: ActiveSession | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (!next) {
+      localStorage.removeItem(SESSION_STORAGE_KEY);
+    } else {
+      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(next));
+    }
+  } catch {
+    // ignore storage errors
   }
 }
 
@@ -141,6 +110,13 @@ function loadLockoutMap(): Record<string, LockoutEntry> {
 function saveLockoutMap(map: Record<string, LockoutEntry>): void {
   if (typeof window === "undefined") return;
   localStorage.setItem(LOCKOUT_STORAGE_KEY, JSON.stringify(map));
+}
+
+function formatSecondsMMSS(totalSec: number): string {
+  const safe = Math.max(0, Math.floor(totalSec));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
 interface HealthResponse {
@@ -240,7 +216,7 @@ export default function TraceGraphDashboard() {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [history, setHistory] = useState<TraceHistoryItem[]>([]);
 
-  // Strict Landing / Auth / RBAC states
+  // Strict Gate / Auth / RBAC / Waiting-for-Approval / 90-120s CTO Demo states
   const [session, setSession] = useState<ActiveSession | null>(null);
   const [sessionHydrated, setSessionHydrated] = useState(false);
   const [authScreen, setAuthScreen] = useState<"landing" | "login" | "register">("landing");
@@ -250,11 +226,25 @@ export default function TraceGraphDashboard() {
   const [authConfirmPassword, setAuthConfirmPassword] = useState("");
   const [authDepartmentStage, setAuthDepartmentStage] = useState(DEPARTMENT_STAGES[0]);
   const [authRole, setAuthRole] = useState<UserRole>("staff");
+  const [waitingApprovalEmail, setWaitingApprovalEmail] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [authSubmitting, setAuthSubmitting] = useState(false);
 
-  const canAddData = session?.role === "owner" || session?.role === "management";
+  // CTO Demo (90-120s) states
+  const [demoDurationSec, setDemoDurationSec] = useState<number>(90);
+  const [demoPassInput, setDemoPassInput] = useState<string>("");
+  const [demoRemainingSec, setDemoRemainingSec] = useState<number>(0);
+  const [demoExpiredBanner, setDemoExpiredBanner] = useState<string | null>(null);
+
+  const isDemoActive = Boolean(
+    session?.isDemo && session.role === "demo_management" && demoRemainingSec > 0
+  );
+
+  const canAddData =
+    session?.role === "owner" ||
+    session?.role === "management" ||
+    isDemoActive;
 
   // Ingestion panel states (text/JSON + PDF)
   const [showIngestPanel, setShowIngestPanel] = useState(false);
@@ -272,6 +262,14 @@ export default function TraceGraphDashboard() {
       return API_BASE;
     }
   }, []);
+
+  function buildAuthHeaders(extra?: Record<string, string>): Record<string, string> {
+    const headers: Record<string, string> = { ...(extra || {}) };
+    if (session?.accessToken) {
+      headers["Authorization"] = `Bearer ${session.accessToken}`;
+    }
+    return headers;
+  }
 
   async function checkBackendHealth() {
     setBackendState((prev) => (prev === "online" ? "online" : "checking"));
@@ -305,12 +303,47 @@ export default function TraceGraphDashboard() {
   }
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const passParam = params.get("demo_pass");
+      if (passParam) {
+        setDemoPassInput(passParam);
+      }
+    }
     const existing = loadActiveSession();
     if (existing) {
       setSession(existing);
     }
     setSessionHydrated(true);
   }, []);
+
+  // Countdown tick for active 90-120s CTO Demo
+  useEffect(() => {
+    if (!session?.isDemo || !session.expiresAt) {
+      setDemoRemainingSec(0);
+      return;
+    }
+
+    const updateRemaining = () => {
+      const nowSec = Math.floor(Date.now() / 1000);
+      const rem = Math.max(0, (session.expiresAt || 0) - nowSec);
+      setDemoRemainingSec(rem);
+      if (rem <= 0) {
+        const endMsg =
+          "Demo window ended. Now you can continue with Staff access or wait for Owner approval.";
+        setDemoExpiredBanner(endMsg);
+        setShowIngestPanel(false);
+        saveActiveSession(null);
+        setSession(null);
+        setAuthScreen("login");
+        setAuthNotice(endMsg);
+      }
+    };
+
+    updateRemaining();
+    const interval = setInterval(updateRemaining, 1000);
+    return () => clearInterval(interval);
+  }, [session]);
 
   useEffect(() => {
     if (!session) return;
@@ -319,7 +352,9 @@ export default function TraceGraphDashboard() {
     // Load recent backend history into quick bar + restore selected trace from /history if present
     (async () => {
       try {
-        const res = await fetch(`${API_BASE}/api/history?limit=6`);
+        const res = await fetch(`${API_BASE}/api/history?limit=6`, {
+          headers: buildAuthHeaders(),
+        });
         if (!res.ok) return;
         const data = await res.json();
         if (Array.isArray(data.items) && data.items.length > 0) {
@@ -358,7 +393,10 @@ export default function TraceGraphDashboard() {
           const params = new URLSearchParams(window.location.search);
           const traceParam = params.get("traceId");
           if (traceParam) {
-            const detailRes = await fetch(`${API_BASE}/api/history/${encodeURIComponent(traceParam)}`);
+            const detailRes = await fetch(
+              `${API_BASE}/api/history/${encodeURIComponent(traceParam)}`,
+              { headers: buildAuthHeaders() }
+            );
             if (detailRes.ok) {
               const detailData = await detailRes.json();
               if (detailData?.result) {
@@ -411,6 +449,7 @@ export default function TraceGraphDashboard() {
     e.preventDefault();
     setAuthError(null);
     setAuthNotice(null);
+    setWaitingApprovalEmail(null);
 
     const cleanName = authName.trim();
     const cleanEmail = normalizeEmail(authEmail);
@@ -438,42 +477,55 @@ export default function TraceGraphDashboard() {
 
     setAuthSubmitting(true);
     try {
-      const users = loadRegisteredUsers();
-      const alreadyExists = users.some((u) => normalizeEmail(u.email) === cleanEmail);
-      if (alreadyExists) {
-        setAuthError("This email is already registered. Please login with your registered password.");
+      const res = await fetch(`${API_BASE}/auth/register`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: cleanName,
+          email: cleanEmail,
+          password: authPassword,
+          requested_role: authRole,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const detailMsg =
+          typeof data?.detail === "string"
+            ? data.detail
+            : data?.detail?.message || `Registration failed (HTTP ${res.status})`;
+        setAuthError(detailMsg);
         return;
       }
 
-      const salt = generateSalt();
-      const passwordHash = await hashPasswordWithSalt(authPassword, salt);
-
-      const newUser: StoredUser = {
-        id: `usr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-        name: cleanName,
-        email: cleanEmail,
-        departmentStage: authDepartmentStage,
-        role: authRole,
-        salt,
-        passwordHash,
-        createdAt: new Date().toISOString(),
-      };
-
-      saveRegisteredUsers([...users, newUser]);
-
-      const active: ActiveSession = {
-        userId: newUser.id,
-        name: newUser.name,
-        email: newUser.email,
-        departmentStage: newUser.departmentStage,
-        role: newUser.role,
-        loggedInAt: new Date().toISOString(),
-      };
-
-      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(active));
       setAuthPassword("");
       setAuthConfirmPassword("");
-      setSession(active);
+
+      if (data?.status === "approved" && data?.access_token) {
+        const active: ActiveSession = {
+          userId: data.user_id || `usr_${Date.now()}`,
+          name: cleanName,
+          email: cleanEmail,
+          departmentStage: authDepartmentStage,
+          role: (data.role as UserRole) || "owner",
+          approvalStatus: "approved",
+          isDemo: false,
+          loggedInAt: new Date().toISOString(),
+          accessToken: data.access_token,
+        };
+        saveActiveSession(active);
+        setSession(active);
+        return;
+      }
+
+      // Closed-gate: never enter desktop directly on registration; route to Login with approval notice
+      setWaitingApprovalEmail(cleanEmail);
+      setAuthScreen("login");
+      setAuthNotice(
+        `Registered ${cleanEmail}. Waiting for admin approval — login with this email anytime to check approval status.`
+      );
+    } catch {
+      setAuthError(`Cannot reach auth server at ${apiHostLabel}. Check backend connection.`);
     } finally {
       setAuthSubmitting(false);
     }
@@ -483,6 +535,7 @@ export default function TraceGraphDashboard() {
     e.preventDefault();
     setAuthError(null);
     setAuthNotice(null);
+    setWaitingApprovalEmail(null);
 
     const cleanEmail = normalizeEmail(authEmail);
 
@@ -514,33 +567,113 @@ export default function TraceGraphDashboard() {
 
     setAuthSubmitting(true);
     try {
-      const users = loadRegisteredUsers();
-      const matchedUser = users.find((u) => normalizeEmail(u.email) === cleanEmail);
-      if (!matchedUser) {
-        setAuthError(recordFailedAttempt(cleanEmail));
+      const res = await fetch(`${API_BASE}/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: cleanEmail,
+          password: authPassword,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      const detail = data?.detail;
+
+      if (
+        res.status === 403 &&
+        typeof detail === "object" &&
+        detail?.status === "waiting_for_admin_approval"
+      ) {
+        setWaitingApprovalEmail(cleanEmail);
+        setAuthNotice("Waiting for admin approval");
         return;
       }
 
-      const candidateHash = await hashPasswordWithSalt(authPassword, matchedUser.salt);
-      if (candidateHash !== matchedUser.passwordHash) {
-        setAuthError(recordFailedAttempt(cleanEmail));
+      if (!res.ok) {
+        const msg =
+          typeof detail === "string"
+            ? detail
+            : detail?.message || recordFailedAttempt(cleanEmail);
+        setAuthError(msg);
         return;
       }
 
       clearFailedAttempts(cleanEmail);
-
+      const u = data.user || {};
       const active: ActiveSession = {
-        userId: matchedUser.id,
-        name: matchedUser.name,
-        email: matchedUser.email,
-        departmentStage: matchedUser.departmentStage,
-        role: matchedUser.role,
+        userId: u.user_id || `usr_${Date.now()}`,
+        name: u.name || cleanEmail.split("@")[0],
+        email: u.email || cleanEmail,
+        departmentStage: authDepartmentStage,
+        role: (u.role as UserRole) || "staff",
+        approvalStatus: u.approval_status || "approved",
+        isDemo: false,
         loggedInAt: new Date().toISOString(),
+        accessToken: data.access_token,
       };
 
-      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(active));
+      saveActiveSession(active);
       setAuthPassword("");
       setSession(active);
+    } catch {
+      setAuthError(`Cannot reach login endpoint at ${apiHostLabel}.`);
+    } finally {
+      setAuthSubmitting(false);
+    }
+  }
+
+  async function handleStartCtoDemo() {
+    setAuthError(null);
+    setAuthNotice(null);
+    setDemoExpiredBanner(null);
+    setAuthSubmitting(true);
+
+    try {
+      const clampedDuration = Math.max(90, Math.min(120, demoDurationSec));
+      const res = await fetch(`${API_BASE}/auth/cto-demo`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: normalizeEmail(authEmail),
+          demo_pass: demoPassInput.trim(),
+          duration_seconds: clampedDuration,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg =
+          typeof data?.detail === "string"
+            ? data.detail
+            : data?.detail?.message || `CTO Demo unavailable (HTTP ${res.status})`;
+        setAuthError(msg);
+        return;
+      }
+
+      const u = data.user || {};
+      const expiresAtSec =
+        typeof data.expires_at === "number"
+          ? data.expires_at
+          : Math.floor(Date.now() / 1000) + clampedDuration;
+
+      const active: ActiveSession = {
+        userId: u.user_id || `demo_${Date.now()}`,
+        name: u.name || "CTO Demo Reviewer",
+        email: u.email || "reviewer@cto-demo.local",
+        departmentStage: "Executive & Leadership",
+        role: "demo_management",
+        approvalStatus: "demo",
+        isDemo: true,
+        expiresAt: expiresAtSec,
+        loggedInAt: new Date().toISOString(),
+        accessToken: data.access_token,
+      };
+
+      saveActiveSession(active);
+      setDemoRemainingSec(Math.max(1, expiresAtSec - Math.floor(Date.now() / 1000)));
+      setSession(active);
+    } catch {
+      setAuthError(`Cannot start CTO Demo against ${apiHostLabel}.`);
     } finally {
       setAuthSubmitting(false);
     }
@@ -550,16 +683,14 @@ export default function TraceGraphDashboard() {
     setSession(null);
     setShowIngestPanel(false);
     setResult(null);
+    setDemoRemainingSec(0);
     setAuthPassword("");
     setAuthConfirmPassword("");
     setAuthError(null);
+    setWaitingApprovalEmail(null);
     setAuthNotice("Logged out cleanly. Please authenticate to access TraceGraph AI.");
-    setAuthScreen("landing");
-    try {
-      localStorage.removeItem(SESSION_STORAGE_KEY);
-    } catch {
-      // ignore storage error
-    }
+    setAuthScreen("login");
+    saveActiveSession(null);
   }
 
   async function handleAnalyze(
@@ -585,7 +716,7 @@ export default function TraceGraphDashboard() {
     try {
       const res = await fetch(`${API_BASE}/analyze`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: buildAuthHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           query: targetQuery,
           distance_threshold: threshold,
@@ -594,6 +725,17 @@ export default function TraceGraphDashboard() {
       });
       clearTimeout(coldTimer);
       setColdStartNotice(false);
+
+      if (res.status === 401) {
+        const endMsg =
+          "Demo window ended. Now you can continue with Staff access or wait for Owner approval.";
+        setDemoExpiredBanner(endMsg);
+        saveActiveSession(null);
+        setSession(null);
+        setAuthScreen("login");
+        setAuthNotice(endMsg);
+        return;
+      }
 
       if (!res.ok) {
         throw new Error(`HTTP ${res.status} from ${apiHostLabel}`);
@@ -634,7 +776,7 @@ export default function TraceGraphDashboard() {
   async function handleIngestSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!canAddData) {
-      setIngestStatus("Error: Data addition is restricted to Owner and Management only.");
+      setIngestStatus("Error: Data addition is restricted to Owner, Management, or active CTO Demo.");
       return;
     }
     if (!ingestText.trim() && !pdfFile) return;
@@ -651,17 +793,33 @@ export default function TraceGraphDashboard() {
         formData.append("default_owner", ingestOwner.trim() || "Platform Engineering");
         res = await fetch(`${API_BASE}/ingest-pdf`, {
           method: "POST",
+          headers: buildAuthHeaders(),
           body: formData,
         });
       } else {
         res = await fetch(`${API_BASE}/ingest`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: buildAuthHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({
             content: ingestText.trim(),
             default_owner: ingestOwner.trim() || "Platform Engineering",
           }),
         });
+      }
+
+      if (res.status === 401 || res.status === 403) {
+        const errBody = await res.json().catch(() => ({}));
+        const msg =
+          errBody?.detail?.message ||
+          "Demo window ended. Now you can continue with Staff access or wait for Owner approval.";
+        setIngestStatus(`Error: ${msg}`);
+        if (res.status === 401) {
+          setDemoExpiredBanner(msg);
+          saveActiveSession(null);
+          setSession(null);
+          setAuthScreen("login");
+        }
+        return;
       }
 
       if (!res.ok) {
@@ -762,7 +920,7 @@ export default function TraceGraphDashboard() {
             <div className="flex items-center gap-2.5">
               <span className="h-2.5 w-2.5 rounded-full bg-cyan-400 animate-pulse" />
               <span className="font-mono text-xs uppercase tracking-widest text-cyan-300">
-                TraceGraph AI • Protected Entry Gate
+                TraceGraph AI • Protected Login Gate
               </span>
             </div>
 
@@ -812,6 +970,12 @@ export default function TraceGraphDashboard() {
             </div>
           </div>
 
+          {demoExpiredBanner && (
+            <div className="rounded-xl bg-amber-500/15 border border-amber-400/40 px-4 py-3 text-xs font-mono text-amber-200">
+              {demoExpiredBanner}
+            </div>
+          )}
+
           {authNotice && (
             <div className="rounded-xl bg-cyan-500/10 border border-cyan-400/30 px-4 py-2.5 text-xs font-mono text-cyan-200">
               {authNotice}
@@ -819,7 +983,7 @@ export default function TraceGraphDashboard() {
           )}
 
           {authScreen === "landing" && (
-            <div className="space-y-4">
+            <div className="space-y-5">
               <span className="inline-block px-3 py-1 rounded-full text-[11px] font-mono uppercase tracking-wider bg-fuchsia-500/15 text-fuchsia-300 border border-fuchsia-400/30">
                 GraphRAG + Multi-Agent RCA
               </span>
@@ -827,12 +991,12 @@ export default function TraceGraphDashboard() {
                 Incident Root-Cause & Causal Trace Platform
               </h1>
               <p className="text-sm text-slate-300 leading-relaxed max-w-3xl">
-                Authenticated workspace entry with department-stage and post-based access control. Owner aur Management ke paas full processing aur data ingestion hak hai, jabki Local Admin aur Staff sirf view/trace access paate hain.
+                Closed-gate login workspace: new registrations start in pending approval state, while CTO reviewers can launch a timed 90–120 second preview.
               </p>
 
               <div className="rounded-xl bg-slate-950/90 border border-slate-800 p-3.5 text-xs font-mono text-slate-400 space-y-1 max-w-2xl">
-                <div>• Unique email registration + salted SHA-256 password verification</div>
-                <div>• Injection pattern filter + failed-login rate-limit lockout</div>
+                <div>• Registration never opens console directly — login shows &ldquo;Waiting for admin approval&rdquo; until approved</div>
+                <div>• CTO Demo window: 90–120 seconds (1 per user/24h, Wi-Fi friendly IP cap, auto-expires to Staff/approval notice)</div>
               </div>
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -857,6 +1021,56 @@ export default function TraceGraphDashboard() {
                   Registration
                 </button>
               </div>
+
+              {/* 90-120s CTO Demo Quick Box */}
+              <div className="rounded-xl bg-slate-950/90 border border-fuchsia-500/30 p-4 space-y-3 max-w-2xl">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-xs font-bold text-fuchsia-300">
+                    CTO / Reviewer Timed Demo (90–120s)
+                  </span>
+                  <div className="flex items-center gap-2 text-[11px] font-mono">
+                    <button
+                      type="button"
+                      onClick={() => setDemoDurationSec(90)}
+                      className={`px-2.5 py-1 rounded border cursor-pointer ${
+                        demoDurationSec === 90
+                          ? "bg-fuchsia-500/25 border-fuchsia-400 text-white"
+                          : "bg-slate-900 border-slate-700 text-slate-400"
+                      }`}
+                    >
+                      90s
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDemoDurationSec(120)}
+                      className={`px-2.5 py-1 rounded border cursor-pointer ${
+                        demoDurationSec === 120
+                          ? "bg-fuchsia-500/25 border-fuchsia-400 text-white"
+                          : "bg-slate-900 border-slate-700 text-slate-400"
+                      }`}
+                    >
+                      120s
+                    </button>
+                  </div>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={demoPassInput}
+                    onChange={(e) => setDemoPassInput(e.target.value)}
+                    placeholder="Optional CTO demo pass (e.g. CTO-DEMO-2026)"
+                    className="flex-1 rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-fuchsia-400"
+                  />
+                  <button
+                    type="button"
+                    disabled={authSubmitting}
+                    onClick={handleStartCtoDemo}
+                    className="px-4 py-2 rounded-lg bg-gradient-to-r from-fuchsia-600 to-cyan-500 hover:from-fuchsia-500 hover:to-cyan-400 disabled:opacity-50 text-xs font-mono font-bold text-white cursor-pointer whitespace-nowrap"
+                  >
+                    Start {demoDurationSec}s Demo
+                  </button>
+                </div>
+              </div>
             </div>
           )}
 
@@ -865,9 +1079,20 @@ export default function TraceGraphDashboard() {
               <div className="space-y-1">
                 <h2 className="text-lg font-bold font-mono text-white">Account Login</h2>
                 <p className="text-xs text-slate-400">
-                  Registered email aur password verify karke hi console access milega.
+                  Enter registered email and password. Unapproved accounts will see &ldquo;Waiting for admin approval&rdquo;.
                 </p>
               </div>
+
+              {waitingApprovalEmail && (
+                <div className="rounded-xl bg-amber-500/15 border border-amber-400/50 px-4 py-3 text-xs font-mono text-amber-200 space-y-1">
+                  <div className="font-bold uppercase tracking-wider text-amber-300">
+                    Waiting for admin approval
+                  </div>
+                  <div className="text-amber-100/90">
+                    Account <span className="underline">{waitingApprovalEmail}</span> is pending Owner approval.
+                  </div>
+                </div>
+              )}
 
               {authError && (
                 <div className="rounded-xl bg-rose-500/15 border border-rose-500/40 px-3.5 py-2.5 text-xs font-mono text-rose-200">
@@ -909,18 +1134,46 @@ export default function TraceGraphDashboard() {
                 </button>
               </form>
 
-              <div className="pt-2 text-center text-xs text-slate-400 font-mono">
-                New user?{" "}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthError(null);
-                    setAuthScreen("register");
-                  }}
-                  className="text-fuchsia-300 hover:underline cursor-pointer"
-                >
-                  Register here
-                </button>
+              <div className="pt-3 border-t border-slate-800 space-y-2.5 text-xs font-mono">
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={demoPassInput}
+                    onChange={(e) => setDemoPassInput(e.target.value)}
+                    placeholder="Enter CTO demo code"
+                    className="flex-1 rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-fuchsia-400"
+                  />
+                  <button
+                    type="button"
+                    disabled={authSubmitting}
+                    onClick={() => {
+                      if (!demoPassInput.trim()) {
+                        setAuthError("Please enter the CTO demo code to start the demo from Login.");
+                        return;
+                      }
+                      handleStartCtoDemo();
+                    }}
+                    className="px-3 py-2 rounded-lg bg-fuchsia-500/15 hover:bg-fuchsia-500/25 text-fuchsia-200 border border-fuchsia-400/35 cursor-pointer whitespace-nowrap"
+                  >
+                    {demoDurationSec}s CTO Demo
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-end">
+                  <span className="text-slate-400">
+                    New user?{" "}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthError(null);
+                        setAuthScreen("register");
+                      }}
+                      className="text-fuchsia-300 hover:underline cursor-pointer"
+                    >
+                      Register
+                    </button>
+                  </span>
+                </div>
               </div>
             </div>
           )}
@@ -929,10 +1182,10 @@ export default function TraceGraphDashboard() {
             <div className="max-w-lg mx-auto space-y-4">
               <div className="space-y-1">
                 <h2 className="text-lg font-bold font-mono text-white">
-                  Register Account • Department & Post
+                  Register Account • Pending Owner Approval
                 </h2>
                 <p className="text-xs text-slate-400">
-                  Har email sirf ek baar register ho sakta hai. Post ke hisaab se permissions set hongi.
+                  Registration creates a pending account. After registering, sign in on the Login page to see &ldquo;Waiting for admin approval&rdquo; until approved.
                 </p>
               </div>
 
@@ -986,16 +1239,15 @@ export default function TraceGraphDashboard() {
                   </div>
 
                   <div className="space-y-1">
-                    <label className="font-mono text-[11px] text-slate-400">Post / Role Level</label>
+                    <label className="font-mono text-[11px] text-slate-400">Requested Role</label>
                     <select
                       value={authRole}
                       onChange={(e) => setAuthRole(e.target.value as UserRole)}
                       className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3.5 py-2.5 text-white focus:outline-none focus:border-cyan-400"
                     >
-                      <option value="owner">Owner (Full Processing + Data Add)</option>
-                      <option value="management">Management (Full Processing + Data Add)</option>
-                      <option value="local_admin">Local Admin (View/Trace Only • No Data Add)</option>
-                      <option value="staff">Staff (View/Trace Only • No Data Add)</option>
+                      <option value="staff">Staff (Default • Requires Approval)</option>
+                      <option value="management">Management (Requires Owner Approval)</option>
+                      <option value="owner">Owner (Requires Owner Approval)</option>
                     </select>
                   </div>
                 </div>
@@ -1033,7 +1285,7 @@ export default function TraceGraphDashboard() {
                   disabled={authSubmitting}
                   className="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-500 to-fuchsia-600 hover:from-cyan-400 hover:to-fuchsia-500 disabled:opacity-50 font-mono font-bold text-white cursor-pointer"
                 >
-                  {authSubmitting ? "Creating Secure Account..." : "Register & Enter Console"}
+                  {authSubmitting ? "Submitting Registration..." : "Submit For Admin Approval"}
                 </button>
               </form>
 
@@ -1047,7 +1299,7 @@ export default function TraceGraphDashboard() {
                   }}
                   className="text-cyan-300 hover:underline cursor-pointer"
                 >
-                  Login here
+                  Go to Login
                 </button>
               </div>
             </div>
@@ -1070,6 +1322,11 @@ export default function TraceGraphDashboard() {
             <span className="px-2.5 py-1 rounded-lg bg-slate-950 text-slate-300 border border-slate-800">
               {session.departmentStage}
             </span>
+            {isDemoActive && (
+              <span className="px-2.5 py-1 rounded-lg bg-fuchsia-500/20 text-fuchsia-200 border border-fuchsia-400/40 font-bold">
+                DEMO TIMER: {formatSecondsMMSS(demoRemainingSec)}
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <Link
@@ -1077,6 +1334,12 @@ export default function TraceGraphDashboard() {
               className="px-3 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border border-cyan-400/35 transition"
             >
               History Page
+            </Link>
+            <Link
+              href="/settings"
+              className="px-3 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 text-slate-200 border border-slate-700 transition"
+            >
+              Settings
             </Link>
             <button
               type="button"
@@ -1279,7 +1542,8 @@ export default function TraceGraphDashboard() {
                         } else if (h.response?.trace_id) {
                           try {
                             const res = await fetch(
-                              `${API_BASE}/api/history/${encodeURIComponent(h.response.trace_id)}`
+                              `${API_BASE}/api/history/${encodeURIComponent(h.response.trace_id)}`,
+                              { headers: buildAuthHeaders() }
                             );
                             if (res.ok) {
                               const d = await res.json();
@@ -1322,7 +1586,7 @@ export default function TraceGraphDashboard() {
               </button>
             ) : (
               <span className="text-[11px] font-mono text-amber-300/90 bg-amber-500/10 border border-amber-400/25 px-3 py-1.5 rounded-lg">
-                Data Addition Locked ({ROLE_LABELS[session.role]} • Owner/Management only)
+                Data Addition Locked ({ROLE_LABELS[session.role]} • Owner/Management or active Demo only)
               </span>
             )}
             <span className="text-[11px] font-mono text-slate-400">
@@ -1409,7 +1673,6 @@ export default function TraceGraphDashboard() {
 
         {result ? (
           <div className="space-y-6">
-            {/* Cache Status & Re-run Strip */}
             <div className="rounded-xl bg-slate-900/80 border border-slate-800 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs font-mono">
               <div className="flex flex-wrap items-center gap-2">
                 {isCachedHit ? (
@@ -1427,7 +1690,6 @@ export default function TraceGraphDashboard() {
                   </span>
                 )}
               </div>
-
               <button
                 type="button"
                 disabled={loading || !result.query}
@@ -1558,11 +1820,9 @@ export default function TraceGraphDashboard() {
             {activeTab === "topology" && (
               <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="rounded-2xl bg-slate-900/85 border border-slate-800 p-5 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-xs font-mono uppercase tracking-wider text-cyan-300">
-                      Upstream Paths ({upstreamPaths.length})
-                    </h2>
-                  </div>
+                  <h2 className="text-xs font-mono uppercase tracking-wider text-cyan-300">
+                    Upstream Paths ({upstreamPaths.length})
+                  </h2>
                   {upstreamPaths.length > 0 ? (
                     <div className="space-y-2">
                       {upstreamPaths.map((path, idx) => (
@@ -1596,11 +1856,9 @@ export default function TraceGraphDashboard() {
                 </div>
 
                 <div className="rounded-2xl bg-slate-900/85 border border-slate-800 p-5 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-xs font-mono uppercase tracking-wider text-fuchsia-300">
-                      Downstream Paths ({downstreamPaths.length})
-                    </h2>
-                  </div>
+                  <h2 className="text-xs font-mono uppercase tracking-wider text-fuchsia-300">
+                    Downstream Paths ({downstreamPaths.length})
+                  </h2>
                   {downstreamPaths.length > 0 ? (
                     <div className="space-y-2">
                       {downstreamPaths.map((path, idx) => (
@@ -1777,17 +2035,26 @@ export default function TraceGraphDashboard() {
                               <span>AUTONOMOUS TOOLS USED</span>
                               <span>{result.investigation.tools_invoked.length} calls</span>
                             </div>
-                            <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                            <div className="space-y-1.5 max-h-40 overflow-y-auto">
                               {result.investigation.tools_invoked.map((t, i) => (
                                 <div
                                   key={`${t.tool}-${i}`}
-                                  className="rounded-lg bg-slate-900/90 border border-slate-800 px-2.5 py-1.5 text-[11px] text-slate-300"
+                                  className="rounded-lg bg-slate-900/90 border border-slate-800 p-2 space-y-1"
                                 >
-                                  <span className="text-fuchsia-300 font-bold">{t.tool}</span>
-                                  <span className="text-slate-400">
-                                    {" "}
-                                    ({JSON.stringify(t.arguments || {})})
-                                  </span>
+                                  <div className="text-cyan-200 font-semibold">{t.tool}</div>
+                                  {t.arguments && (
+                                    <div className="text-[10px] text-slate-400 break-all">
+                                      args: {JSON.stringify(t.arguments)}
+                                    </div>
+                                  )}
+                                  {t.result !== undefined && (
+                                    <div className="text-[10px] text-emerald-300/90 break-all">
+                                      out:{" "}
+                                      {typeof t.result === "string"
+                                        ? t.result
+                                        : JSON.stringify(t.result)}
+                                    </div>
+                                  )}
                                 </div>
                               ))}
                             </div>
@@ -1796,7 +2063,7 @@ export default function TraceGraphDashboard() {
                     </div>
                     {result.investigation?.causal_chain &&
                       result.investigation.causal_chain.length > 0 && (
-                        <div className="rounded-xl bg-slate-950/90 border border-slate-800 p-3 text-xs font-mono text-slate-400 truncate">
+                        <div className="rounded-xl bg-slate-950/90 border border-slate-800 p-3 text-xs font-mono text-fuchsia-200/90 break-words">
                           {result.investigation.causal_chain.join(" → ")}
                         </div>
                       )}
@@ -1808,71 +2075,27 @@ export default function TraceGraphDashboard() {
                         <h3 className="font-bold text-white font-mono text-sm">
                           {result.agents_executed?.[2] || "Agent 3: Reporter"}
                         </h3>
-                        <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-200 border border-emerald-400/30">
+                        <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-200 border border-rose-400/30">
                           {result.report?.severity ?? "—"}
                         </span>
                       </div>
-                      {(result.report?.verification_status ||
-                        (result.report?.evidence_nodes &&
-                          result.report.evidence_nodes.length > 0)) && (
-                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
-                          {result.report?.verification_status && (
-                            <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-200 border border-emerald-400/30">
-                              {result.report.verification_status}
-                            </span>
-                          )}
-                          {result.report?.evidence_nodes?.slice(0, 3).map((ev) => (
-                            <span
-                              key={ev}
-                              className="px-2 py-0.5 rounded bg-slate-950 text-fuchsia-200 border border-slate-800"
-                            >
-                              {ev}
-                            </span>
-                          ))}
-                        </div>
-                      )}
+                      <p className="text-sm text-slate-300 leading-relaxed">
+                        {result.report?.root_cause ?? ""}
+                      </p>
 
-                      {result.report ? (
-                        <div className="space-y-3 text-sm text-slate-300">
-                          <p className="leading-relaxed">{result.report.root_cause}</p>
-                          {result.report.impacted_teams &&
-                            result.report.impacted_teams.length > 0 && (
-                              <div className="flex flex-wrap gap-1.5">
-                                {result.report.impacted_teams.map((team) => (
-                                  <span
-                                    key={team}
-                                    className="px-2 py-0.5 rounded-md bg-slate-950 text-cyan-200 border border-slate-700 text-xs font-mono"
-                                  >
-                                    {team}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-                          {result.report.tools_invoked &&
-                            result.report.tools_invoked.length > 0 && (
-                              <div className="rounded-xl bg-slate-950/95 border border-fuchsia-500/25 p-3 space-y-2 text-xs font-mono">
-                                <div className="flex items-center justify-between text-[11px] text-fuchsia-300">
-                                  <span>REPORTER TOOLS USED</span>
-                                  <span>{result.report.tools_invoked.length} calls</span>
-                                </div>
-                                <div className="space-y-1.5 max-h-32 overflow-y-auto">
-                                  {result.report.tools_invoked.map((t, i) => (
-                                    <div
-                                      key={`${t.tool}-${i}`}
-                                      className="rounded-lg bg-slate-900/90 border border-slate-800 px-2.5 py-1.5 text-[11px] text-slate-300"
-                                    >
-                                      <span className="text-cyan-300 font-bold">{t.tool}</span>
-                                      <span className="text-slate-400">
-                                        {" "}
-                                        ({JSON.stringify(t.arguments || {})})
-                                      </span>
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-                        </div>
-                      ) : null}
+                      {result.report?.impacted_teams &&
+                        result.report.impacted_teams.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5 pt-1">
+                            {result.report.impacted_teams.map((team) => (
+                              <span
+                                key={team}
+                                className="text-[11px] font-mono px-2.5 py-0.5 rounded-md bg-slate-950 text-cyan-200 border border-slate-800"
+                              >
+                                {team}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                     </div>
 
                     {result.report?.recommended_fix && (
